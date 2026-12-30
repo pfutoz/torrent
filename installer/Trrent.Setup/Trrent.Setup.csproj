@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TrrentSetup</AssemblyName>
+    <ApplicationIcon>..\..\src\Trrent.App\Assets\trrent.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Trrent Installer</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\src\Trrent.App\Assets\trrent.ico" Link="trrent.ico" />
+    <EmbeddedResource Include="Payload\TrrentPayload.zip" Condition="Exists('Payload\TrrentPayload.zip')" LogicalName="TrrentPayload.zip" />
+  </ItemGroup>
+</Project>

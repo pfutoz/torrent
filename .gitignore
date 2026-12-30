@@ -1,0 +1,18 @@
+# .NET / Visual Studio
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+TestResults/
+publish/
+
+# Installer build outputs (keep source, ignore heavy binaries in git; attach to GitHub Releases)
+installer/output/
+installer/Trrent.Setup/Payload/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

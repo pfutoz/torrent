@@ -1,0 +1,217 @@
+<Window x:Class="Trrent.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Trrent — 自作セキュア BitTorrent クライアント"
+        Icon="Assets/trrent.ico"
+        Width="1220" Height="780" MinWidth="900" MinHeight="600"
+        AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver"
+        Closing="Window_Closing">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*" MinHeight="180"/>
+            <RowDefinition Height="5"/>
+            <RowDefinition Height="260" MinHeight="160"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top Toolbar -->
+        <Border Grid.Row="0" Background="{StaticResource BgElevated}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="10,8">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button Content="+ .torrent 追加" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Click="AddTorrentFile_Click"/>
+                    <Button Content="+ Magnet 追加" Margin="0,0,14,0" Click="AddMagnet_Click"/>
+
+                    <Button Content="▶ 開始" Margin="0,0,6,0" Click="StartSelected_Click"/>
+                    <Button Content="⏸ 一時停止" Margin="0,0,6,0" Click="PauseSelected_Click"/>
+                    <Button Content="🗑 削除" Margin="0,0,14,0" Click="RemoveSelected_Click"/>
+
+                    <Button Content="⇄ uTorrent Web 設定インポート" Margin="0,0,6,0" Click="ImportUtorrent_Click"/>
+                    <Button Content="⚙ 設定" Click="OpenSettings_Click"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <Button x:Name="SpeedModeButton" Content="⚡ 帯域: 通常" Click="ToggleSpeedMode_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Torrent List -->
+        <DataGrid x:Name="TorrentsGrid" Grid.Row="1" SelectionChanged="TorrentsGrid_SelectionChanged">
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="▶ 開始" Click="StartSelected_Click"/>
+                    <MenuItem Header="⏸ 一時停止" Click="PauseSelected_Click"/>
+                    <Separator/>
+                    <MenuItem Header="📂 保存先フォルダを開く" Click="OpenFolder_Click"/>
+                    <MenuItem Header="🔍 ハッシュ強制再チェック" Click="ForceRecheck_Click"/>
+                    <MenuItem Header="📶 シーケンシャル DL 切替" Click="ToggleSequential_Click"/>
+                    <MenuItem Header="📋 Magnet URI をコピー" Click="CopyMagnet_Click"/>
+                    <Separator/>
+                    <MenuItem Header="🗑 リストから削除" Click="RemoveSelected_Click"/>
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="名前" Binding="{Binding Name}" Width="260"/>
+                <DataGridTextColumn Header="サイズ" Binding="{Binding SizeText}" Width="90"/>
+                <DataGridTemplateColumn Header="進捗" Width="150">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Grid Margin="2,4">
+                                <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" Height="16"
+                                             Background="#111318" Foreground="{StaticResource AccentBlue}" BorderThickness="0"/>
+                                <TextBlock Text="{Binding ProgressText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           FontSize="11" FontWeight="SemiBold"/>
+                            </Grid>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="状態" Binding="{Binding StateText}" Width="125"/>
+                <DataGridTextColumn Header="ピア" Binding="{Binding PeersText}" Width="75"/>
+                <DataGridTextColumn Header="DL 速度" Binding="{Binding DlSpeedText}" Width="95"/>
+                <DataGridTextColumn Header="UL 速度" Binding="{Binding UlSpeedText}" Width="95"/>
+                <DataGridTextColumn Header="残り時間" Binding="{Binding EtaText}" Width="80"/>
+                <DataGridTextColumn Header="共有比" Binding="{Binding RatioText}" Width="65"/>
+                <DataGridTextColumn Header="保存先" Binding="{Binding SavePath}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="{StaticResource BorderSubtle}"/>
+
+        <!-- Bottom Inspector Tabs -->
+        <TabControl Grid.Row="3">
+            <!-- Tab 1: General & Piece Map -->
+            <TabItem Header="概要">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <TextBlock Text="ピース取得マップ（青＝完了 / 暗＝未取得）" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,0,0,4"/>
+                        <Border Background="#0E1015" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="4" Height="22" Margin="0,0,0,12">
+                            <Canvas x:Name="PieceMapCanvas" ClipToBounds="True"/>
+                        </Border>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                <TextBlock x:Name="InfoHashText" Text="InfoHash: -" Margin="0,0,0,4"/>
+                                <TextBlock x:Name="SavePathInfoText" Text="保存先: -" Margin="0,0,0,4"/>
+                                <TextBlock x:Name="TransferInfoText" Text="転送量: -" Margin="0,0,0,4"/>
+                                <TextBlock x:Name="PiecesInfoText" Text="ピース: -" Margin="0,0,0,4"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1">
+                                <CheckBox x:Name="SelectedSequentialCheck" Content="シーケンシャルダウンロード（先頭から順次取得）" Margin="0,0,0,8" Click="SelectedSequential_Click"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="個別 DL 上限 (KB/s):" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox x:Name="SelectedDlLimitBox" Width="70" Margin="0,0,10,0"/>
+                                    <TextBlock Text="UL 上限:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox x:Name="SelectedUlLimitBox" Width="70" Margin="0,0,8,0"/>
+                                    <Button Content="適用" Click="ApplyPerTorrentLimit_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 2: Files -->
+            <TabItem Header="ファイル">
+                <DataGrid x:Name="FilesDetailGrid" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="ファイル" Binding="{Binding RelativePath}" Width="*" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="サイズ" Binding="{Binding SizeText}" Width="100" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="進捗" Binding="{Binding ProgressText}" Width="80" IsReadOnly="True"/>
+                        <DataGridTemplateColumn Header="優先度" Width="120">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <ComboBox ItemsSource="{Binding PriorityChoices}" SelectedItem="{Binding Priority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              SelectionChanged="FilePriority_Changed"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <!-- Tab 3: Peers -->
+            <TabItem Header="ピア">
+                <DataGrid x:Name="PeersDetailGrid">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="IP:ポート" Binding="{Binding EndPoint}" Width="165"/>
+                        <DataGridTextColumn Header="クライアント" Binding="{Binding ClientName}" Width="170"/>
+                        <DataGridTextColumn Header="暗号化" Binding="{Binding EncryptedText}" Width="85"/>
+                        <DataGridTextColumn Header="フラグ" Binding="{Binding Flags}" Width="85"/>
+                        <DataGridTextColumn Header="DL 速度" Binding="{Binding DlText}" Width="100"/>
+                        <DataGridTextColumn Header="UL 速度" Binding="{Binding UlText}" Width="100"/>
+                        <DataGridTextColumn Header="進捗" Binding="{Binding ProgressText}" Width="80"/>
+                        <DataGridTextColumn Header="要求中" Binding="{Binding InFlightRequests}" Width="75"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <!-- Tab 4: Trackers -->
+            <TabItem Header="トラッカー">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource BgElevated}" Padding="8,4">
+                        <Button Content="↻ 手動再アナウンス" HorizontalAlignment="Left" Click="ForceReannounce_Click"/>
+                    </Border>
+                    <DataGrid x:Name="TrackersDetailGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="トラッカー URL" Binding="{Binding Url}" Width="*"/>
+                            <DataGridTextColumn Header="状態" Binding="{Binding Status}" Width="180"/>
+                            <DataGridTextColumn Header="取得ピア" Binding="{Binding PeersFound}" Width="85"/>
+                            <DataGridTextColumn Header="シード" Binding="{Binding Seeders}" Width="70"/>
+                            <DataGridTextColumn Header="リーチ" Binding="{Binding Leechers}" Width="70"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Tab 5: Security & Network Audit Log -->
+            <TabItem Header="セキュリティ / 通信ログ">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource BgElevated}" Padding="8,4">
+                        <DockPanel>
+                            <TextBlock Text="すべてのソケット・暗号化・Kill-Switch・DHT・トラッカー通信をリアルタイム監査しています（テレメトリ 0 件）"
+                                       Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                            <Button DockPanel.Dock="Right" Content="ログ消去" HorizontalAlignment="Right" Click="ClearAuditLog_Click"/>
+                        </DockPanel>
+                    </Border>
+                    <DataGrid x:Name="AuditLogGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="時刻" Binding="{Binding TimeText}" Width="95"/>
+                            <DataGridTextColumn Header="カテゴリ" Binding="{Binding Category}" Width="105"/>
+                            <DataGridTextColumn Header="重要度" Binding="{Binding Severity}" Width="85"/>
+                            <DataGridTextColumn Header="詳細メッセージ" Binding="{Binding Message}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+
+        <!-- Live Security & Performance Status Bar -->
+        <Border Grid.Row="4" Background="#0D1016" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="10,6">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Border x:Name="KillSwitchBadge" CornerRadius="4" Padding="8,2" Margin="0,0,8,0" Background="#1E293B">
+                        <TextBlock x:Name="KillSwitchStatusText" Text="NIC: 自動" FontSize="12" FontWeight="SemiBold"/>
+                    </Border>
+                    <Border CornerRadius="4" Padding="8,2" Margin="0,0,8,0" Background="#1E293B">
+                        <TextBlock x:Name="EncryptionStatusText" Text="🔒 MSE 強制" FontSize="12"/>
+                    </Border>
+                    <Border CornerRadius="4" Padding="8,2" Margin="0,0,8,0" Background="#1E293B">
+                        <TextBlock x:Name="AnonStatusText" Text="👤 匿名 ON" FontSize="12"/>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <TextBlock x:Name="DhtStatusText" Text="DHT: 0 ノード" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="CacheStatusText" Text="RAMキャッシュ: 0 / 64 MB" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="GlobalSpeedText" Text="↓ 0 B/s   ↑ 0 B/s" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
