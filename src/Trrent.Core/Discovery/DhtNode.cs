@@ -13,8 +13,8 @@ namespace Trrent.Core.Discovery;
 public sealed record DhtPeerNode(byte[] NodeId, IPEndPoint EndPoint, DateTime LastSeen);
 
 /// <summary>
-/// Self-made Mainline DHT (BEP 5) Kademlia node over UDP.
-/// Respects NetworkGuard NIC binding & Kill-Switch, plus all imported uTorrent Web DhtSettings.
+/// 100% 自前実装の Mainline DHT（BEP 5 / Kademlia UDP）ノード。
+/// NetworkGuard の NIC バインドおよび VPN Kill-Switch に準拠し、uTorrent Web から引き継いだ DHT 18設定を反映する。
 /// </summary>
 public sealed class DhtNode : IDisposable
 {

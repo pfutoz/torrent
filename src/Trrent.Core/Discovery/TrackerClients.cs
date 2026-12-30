@@ -27,6 +27,10 @@ public sealed record TrackerAnnounceResponse(
     int Leechers,
     List<IPEndPoint> Peers);
 
+/// <summary>
+/// HTTP/HTTPS トラッカー（BEP 3）および UDP トラッカー（BEP 15）への Announce 通信クライアント。
+/// すべての通信は NetworkGuard でバインド済みのソケットを経由するため、VPN 外への IP リークを防止する。
+/// </summary>
 public sealed class TrackerClient
 {
     private const long UdpProtocolId = 0x41727101980;

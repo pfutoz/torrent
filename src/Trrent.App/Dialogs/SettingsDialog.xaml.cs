@@ -6,6 +6,9 @@ using Trrent.Core.Network;
 
 namespace Trrent.App.Dialogs;
 
+/// <summary>
+/// Trrent の全設定（一般・順次DL・自動削除・パフォーマンス・トータル帯域・VPN/セキュリティ・DHT詳細）を編集するダイアログ。
+/// </summary>
 public partial class SettingsDialog : Window
 {
     private readonly AppSettings _editing;
@@ -19,10 +22,13 @@ public partial class SettingsDialog : Window
 
     public AppSettings ResultSettings => _editing;
 
-    public SettingsDialog(AppSettings current)
+    public SettingsDialog(AppSettings current, int initialTabIndex = 0)
     {
         InitializeComponent();
         _editing = current.Clone();
+
+        if (initialTabIndex >= 0 && initialTabIndex < MainTabControl.Items.Count)
+            MainTabControl.SelectedIndex = initialTabIndex;
 
         EncryptionCombo.ItemsSource = new[]
         {
@@ -75,7 +81,7 @@ public partial class SettingsDialog : Window
                 FontSize = 10,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184))
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(75, 85, 99))
             };
             Grid.SetRow(tb, 0);
             Grid.SetColumn(tb, h + 1);
@@ -113,7 +119,7 @@ public partial class SettingsDialog : Window
                     UpdateScheduleCellColor(day, hour);
                 };
                 _scheduleButtons[d, h] = btn;
-                UpdateScheduleCellColor(d, h);
+                UpdateScheduleCellColor(d, hour);
                 Grid.SetRow(btn, d + 1);
                 Grid.SetColumn(btn, h + 1);
                 ScheduleGridContainer.Children.Add(btn);
@@ -126,9 +132,9 @@ public partial class SettingsDialog : Window
         int mode = _editing.ScheduleGrid[d][h];
         _scheduleButtons[d, h].Background = mode switch
         {
-            1 => new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11)), // Alt
-            2 => new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68)),  // Paused
-            _ => new SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 197, 94))   // Normal
+            1 => new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11)), // 低速 (Amber)
+            2 => new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68)),  // 一時停止 (Red)
+            _ => new SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 197, 94))   // 通常 (Green)
         };
     }
 
@@ -138,8 +144,16 @@ public partial class SettingsDialog : Window
         AutoStartCheck.IsChecked = _editing.AutoStartWithWindows;
         ShowAddDialogCheck.IsChecked = _editing.ShowAddTorrentDialog;
         MinimizeToTrayCheck.IsChecked = _editing.MinimizeToTray;
+        AutoUpdateCheck.IsChecked = _editing.AutoCheckUpdates;
+
+        SequentialQueueCheck.IsChecked = _editing.SequentialQueueEnabled;
+        StallDemoteCheck.IsChecked = _editing.StallDemoteEnabled;
+        StallTimeoutBox.Text = _editing.StallDemoteTimeoutSeconds.ToString();
         MaxActiveDlBox.Text = _editing.MaxActiveDownloads.ToString();
         MaxActiveSeedBox.Text = _editing.MaxActiveSeeding.ToString();
+
+        RemoveOnSeedCheck.IsChecked = _editing.RemoveOnSeedStart;
+        DeleteTorrentFileCheck.IsChecked = _editing.DeleteTorrentFileOnSeedRemove;
 
         ListenPortBox.Text = _editing.ListenPort.ToString();
         MaxGlobalConnBox.Text = _editing.MaxGlobalConnections.ToString();
@@ -196,30 +210,14 @@ public partial class SettingsDialog : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        _editing.SavePath = SavePathBox.Text.Trim();
-        _editing.AutoStartWithWindows = AutoStartCheck.IsChecked == true;
-        _editing.ShowAddTorrentDialog = ShowAddDialogCheck.IsChecked == true;
-        _editing.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
-        _editing.MaxActiveDownloads = ParseInt(MaxActiveDlBox.Text, _editing.MaxActiveDownloads, 1, 500);
-        _editing.MaxActiveSeeding = ParseInt(MaxActiveSeedBox.Text, _editing.MaxActiveSeeding, 1, 500);
-
-        _editing.ListenPort = ParseInt(ListenPortBox.Text, _editing.ListenPort, 1024, 65535);
-        _editing.MaxGlobalConnections = ParseInt(MaxGlobalConnBox.Text, _editing.MaxGlobalConnections, 10, 5000);
-        _editing.MaxConnectionsPerTorrent = ParseInt(MaxPerTorrentConnBox.Text, _editing.MaxConnectionsPerTorrent, 4, 1000);
-        _editing.MaxUploadSlots = ParseInt(MaxUploadSlotsBox.Text, _editing.MaxUploadSlots, 1, 200);
-        _editing.RequestQueueDepth = ParseInt(RequestQueueDepthBox.Text, _editing.RequestQueueDepth, 4, 128);
-        _editing.DiskCacheSizeMb = ParseInt(DiskCacheMbBox.Text, _editing.DiskCacheSizeMb, 8, 4096);
-        _editing.PreallocateFiles = PreallocateCheck.IsChecked == true;
-        _editing.SequentialByDefault = SequentialDefaultCheck.IsChecked == true;
-
         if (!TryParseInt(GlobalDlBox.Text, 0, 1_000_000, out int globalDl))
         {
-            System.Windows.MessageBox.Show("通常 DL 上限 (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show("トータル DL 上限 (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!TryParseInt(GlobalUlBox.Text, 0, 1_000_000, out int globalUl))
         {
-            System.Windows.MessageBox.Show("通常 UL 上限 (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show("トータル UL 上限 (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!TryParseInt(AltDlBox.Text, 0, 1_000_000, out int altDl))
@@ -232,6 +230,30 @@ public partial class SettingsDialog : Window
             System.Windows.MessageBox.Show("低速モード UL (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+
+        _editing.SavePath = SavePathBox.Text.Trim();
+        _editing.AutoStartWithWindows = AutoStartCheck.IsChecked == true;
+        _editing.ShowAddTorrentDialog = ShowAddDialogCheck.IsChecked == true;
+        _editing.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
+        _editing.AutoCheckUpdates = AutoUpdateCheck.IsChecked == true;
+
+        _editing.SequentialQueueEnabled = SequentialQueueCheck.IsChecked == true;
+        _editing.StallDemoteEnabled = StallDemoteCheck.IsChecked == true;
+        _editing.StallDemoteTimeoutSeconds = ParseInt(StallTimeoutBox.Text, _editing.StallDemoteTimeoutSeconds, 30, 3600);
+        _editing.MaxActiveDownloads = ParseInt(MaxActiveDlBox.Text, _editing.MaxActiveDownloads, 1, 500);
+        _editing.MaxActiveSeeding = ParseInt(MaxActiveSeedBox.Text, _editing.MaxActiveSeeding, 1, 500);
+
+        _editing.RemoveOnSeedStart = RemoveOnSeedCheck.IsChecked == true;
+        _editing.DeleteTorrentFileOnSeedRemove = DeleteTorrentFileCheck.IsChecked == true;
+
+        _editing.ListenPort = ParseInt(ListenPortBox.Text, _editing.ListenPort, 1024, 65535);
+        _editing.MaxGlobalConnections = ParseInt(MaxGlobalConnBox.Text, _editing.MaxGlobalConnections, 10, 5000);
+        _editing.MaxConnectionsPerTorrent = ParseInt(MaxPerTorrentConnBox.Text, _editing.MaxConnectionsPerTorrent, 4, 1000);
+        _editing.MaxUploadSlots = ParseInt(MaxUploadSlotsBox.Text, _editing.MaxUploadSlots, 1, 200);
+        _editing.RequestQueueDepth = ParseInt(RequestQueueDepthBox.Text, _editing.RequestQueueDepth, 4, 128);
+        _editing.DiskCacheSizeMb = ParseInt(DiskCacheMbBox.Text, _editing.DiskCacheSizeMb, 8, 4096);
+        _editing.PreallocateFiles = PreallocateCheck.IsChecked == true;
+        _editing.SequentialByDefault = SequentialDefaultCheck.IsChecked == true;
 
         _editing.GlobalDownloadLimitKBps = globalDl;
         _editing.GlobalUploadLimitKBps = globalUl;

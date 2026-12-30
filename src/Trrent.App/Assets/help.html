@@ -3,19 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Trrent ヘルプ・ユーザーマニュアル</title>
+  <title>Trrent ヘルプ・ユーザーマニュアル (v1.2.0)</title>
   <style>
     :root {
-      --bg: #0f1218;
-      --surface: #171b24;
-      --card: #1e2431;
-      --border: #2c3548;
-      --text: #eef2f8;
-      --muted: #94a3b8;
-      --accent: #3b82f6;
-      --green: #22c55e;
-      --amber: #f59e0b;
-      --red: #ef4444;
+      --bg: #f3f4f6;
+      --surface: #ffffff;
+      --subtle: #f8fafc;
+      --border: #d1d5db;
+      --text: #111827;
+      --muted: #4b5563;
+      --accent: #2563eb;
+      --green-bg: #dcfce7;
+      --green-fg: #166534;
+      --amber-bg: #fef3c7;
+      --amber-fg: #92400e;
+      --red-bg: #fee2e2;
+      --red-fg: #991b1b;
     }
     * { box-sizing: border-box; }
     body {
@@ -23,11 +26,11 @@
       font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.7;
+      line-height: 1.75;
     }
     .layout {
       display: grid;
-      grid-template-columns: 260px 1fr;
+      grid-template-columns: 270px 1fr;
       min-height: 100vh;
     }
     aside {
@@ -42,7 +45,7 @@
     .brand {
       font-size: 20px;
       font-weight: 700;
-      color: #fff;
+      color: var(--text);
       margin-bottom: 4px;
     }
     .ver {
@@ -60,36 +63,55 @@
       font-size: 14px;
     }
     nav a:hover {
-      background: var(--card);
-      color: #fff;
+      background: #eff6ff;
+      color: var(--accent);
+      font-weight: 600;
     }
     main {
       padding: 36px 48px;
-      max-width: 960px;
+      max-width: 980px;
     }
     h1 { font-size: 28px; margin-top: 0; }
     h2 {
       font-size: 20px;
-      margin-top: 38px;
+      margin-top: 40px;
       padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 2px solid #e5e7eb;
     }
-    h3 { font-size: 16px; margin-top: 22px; color: #dbeafe; }
-    p, li { color: #dbe2ee; }
+    h3 { font-size: 16px; margin-top: 22px; color: #1e3a8a; }
+    p, li { color: #1f2937; }
     code {
-      background: #10141d;
-      border: 1px solid var(--border);
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
       padding: 2px 6px;
       border-radius: 4px;
       font-family: Consolas, monospace;
       font-size: 13px;
-      color: #93c5fd;
+      color: #1d4ed8;
+    }
+    pre {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-family: Consolas, monospace;
+      font-size: 13px;
+      color: #0f172a;
     }
     .card {
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 16px 20px;
+      margin: 14px 0;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .tip {
+      background: #eff6ff;
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      border-radius: 4px;
       margin: 14px 0;
     }
     .badge {
@@ -100,10 +122,9 @@
       font-weight: 600;
       margin-right: 6px;
     }
-    .b-green { background: #14532d; color: #86efac; }
-    .b-amber { background: #78350f; color: #fde68a; }
-    .b-red { background: #7f1d1d; color: #fca5a5; }
-    .b-blue { background: #1e3a8a; color: #93c5fd; }
+    .b-green { background: var(--green-bg); color: var(--green-fg); }
+    .b-amber { background: var(--amber-bg); color: var(--amber-fg); }
+    .b-red { background: var(--red-bg); color: var(--red-fg); }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -116,10 +137,10 @@
     th, td {
       text-align: left;
       padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid #e5e7eb;
       font-size: 14px;
     }
-    th { background: var(--card); color: var(--muted); }
+    th { background: var(--subtle); color: #374151; }
     @media (max-width: 820px) {
       .layout { grid-template-columns: 1fr; }
       aside { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
@@ -130,117 +151,146 @@
 <body>
   <div class="layout">
     <aside>
-      <div class="brand">🛡 Trrent</div>
-      <div class="ver">v1.1.1 ユーザーマニュアル</div>
+      <div class="brand">🏎 Trrent</div>
+      <div class="ver">v1.2.0 日本語ユーザーマニュアル</div>
       <nav>
-        <a href="#overview">1. Trrent とは</a>
-        <a href="#quickstart">2. 基本操作・トレント追加</a>
-        <a href="#migration">3. uTorrent Web 設定引き継ぎ</a>
-        <a href="#security">4. セキュリティ &amp; VPN Kill-Switch</a>
-        <a href="#performance">5. 速度制限・パフォーマンス調整</a>
-        <a href="#contextmenu">6. 右クリックメニュー &amp; ショートカット</a>
-        <a href="#troubleshooting">7. トラブルシューティング</a>
+        <a href="#overview">1. Trrent の特徴と安全性</a>
+        <a href="#quickstart">2. 基本操作・.torrent 追加</a>
+        <a href="#magnet">3. Magnet リンクの詳しい使い方</a>
+        <a href="#queue">4. 順次ダウンロード &amp; 停滞時後回し</a>
+        <a href="#autoremove">5. シード開始時の自動削除</a>
+        <a href="#migration">6. uTorrent Web 設定引き継ぎ</a>
+        <a href="#security">7. セキュリティ &amp; VPN Kill-Switch</a>
+        <a href="#bandwidth">8. トータル帯域・スケジュール設定</a>
+        <a href="#shortcuts">9. 複数選択・右クリック・ショートカット</a>
+        <a href="#update">10. 自動アップデート</a>
+        <a href="#troubleshooting">11. トラブルシューティング</a>
       </nav>
     </aside>
 
     <main>
-      <h1>Trrent ヘルプ・ユーザーマニュアル</h1>
+      <h1>Trrent 日本語ユーザーマニュアル</h1>
       <p>
-        <strong>Trrent</strong> は外部の BitTorrent ライブラリを一切使用せず、.NET 10 標準ライブラリのみで 100% 自前実装されたネイティブ Windows デスクトップ BitTorrent クライアントです。広告・テレメトリ・暗号資産ウォレット・WebView2 を完全に排除しています。
+        <strong>Trrent</strong> は、出所不明の外部ライブラリやサードパーティ製パッケージを一切使わず、Microsoft の <strong>.NET 10 標準ライブラリのみ</strong>で 100% 自前実装された日本語専用の高性能ネイティブ Windows BitTorrent クライアントです。広告・テレメトリ・暗号資産ウォレット・WebView2 は一切含まれていません。
       </p>
 
-      <h2 id="overview">1. Trrent の特徴</h2>
+      <h2 id="overview">1. Trrent の特徴と安全性</h2>
       <div class="card">
         <ul>
-          <li><strong>完全透明・外部依存ゼロ</strong>: すべての通信は下部の「セキュリティ / 通信ログ」タブでリアルタイム確認できます。</li>
-          <li><strong>単一インスタンス動作</strong>: 2 重起動せず、<code>.torrent</code> ファイルのダブルクリックや <code>magnet:</code> リンクは起動中の Trrent へ自動追加されます。既に登録・通信中のトレントは重複追加されません。</li>
-          <li><strong>設定ファイルの保存先</strong>: <code>%APPDATA%\Trrent\config.json</code>（人間が読める JSON 形式）。</li>
+          <li><strong>外部 BitTorrent ライブラリ 0 件</strong>: すべての通信・暗号化・DHT・ストレージ処理が自前ソースコードとして公開されており、不審な挙動を完全に排除しています。</li>
+          <li><strong>単一インスタンス動作</strong>: 複数ウィンドウは立ち上がらず、<code>.torrent</code> のダブルクリックや <code>magnet:</code> リンクは起動中の Trrent へ自動転送されます。既に登録・通信中のトレントは重複追加されません。</li>
+          <li><strong>リアルタイム監査ログ</strong>: 下部「セキュリティ / 通信ログ」タブですべての通信を常時監視できます。</li>
         </ul>
       </div>
 
-      <h2 id="quickstart">2. 基本操作・トレントの追加</h2>
+      <h2 id="quickstart">2. 基本操作・.torrent ファイルの追加</h2>
       <ul>
-        <li><strong>.torrent ファイルを追加</strong>: ツールバーの「<code>+ .torrent 追加</code>」、ウィンドウへのドラッグ＆ドロップ、またはエクスプローラーで <code>.torrent</code> ファイルをダブルクリックします。</li>
-        <li><strong>Magnet リンクを追加</strong>: ツールバーの「<code>+ Magnet 追加</code>」（クリップボードに <code>magnet:?...</code> があれば自動入力）またはブラウザ上の Magnet リンクをクリックします。</li>
-        <li><strong>ファイル単位の選択</strong>: 追加ダイアログまたは下部「ファイル」タブで、各ファイルの優先度を <code>Skip</code>（取得しない） / <code>Low</code> / <code>Normal</code> / <code>High</code> から指定できます。</li>
-        <li><strong>シーケンシャルダウンロード</strong>: 動画・音声など先頭から順に取得したい場合、概要タブまたは右クリックメニューで有効化できます。</li>
+        <li><strong>ボタンから追加</strong>: ツールバーの「<code>+ .torrent 追加</code>」から 1 件または複数件の <code>.torrent</code> を選択します。</li>
+        <li><strong>ドラッグ＆ドロップ</strong>: エクスプローラーから Trrent のウィンドウへ直接ドロップします。</li>
+        <li><strong>ダブルクリックで追加</strong>: インストーラで関連付けを有効にしておけば、<code>.torrent</code> ファイルをダブルクリックするだけで起動中の Trrent に追加されます。</li>
       </ul>
 
-      <h2 id="migration">3. uTorrent Web からの設定引き継ぎ</h2>
-      <ol>
-        <li>ツールバーの「<code>⇄ uTorrent Web 設定インポート</code>」をクリックします。</li>
-        <li><code>%APPDATA%\uTorrent Web\settings.dat</code> と <code>.ses_state</code> が<strong>読み取り専用</strong>で解析されます（uTorrent Web のファイルは変更されません）。</li>
-        <li>「引き継ぐ設定項目（保存先フォルダ・ディスクキャッシュ・帯域/接続設定・DHT 18項目）」と「除外される広告・テレメトリ項目」をプレビューで確認し、「この設定を適用する」を押します。</li>
-      </ol>
-
-      <h2 id="security">4. セキュリティ &amp; VPN Kill-Switch</h2>
-      <p>「<code>⚙ 設定</code>」→「<strong>セキュリティ・VPN</strong>」タブから以下を設定できます。</p>
+      <h2 id="magnet">3. Magnet リンクの詳しい使い方</h2>
+      <p>
+        <strong>Magnet リンク</strong>とは、<code>.torrent</code> ファイルを事前にダウンロードしなくても、データ固有の識別ハッシュ（InfoHash）だけで直接ピアや DHT からメタデータと本体を取得できるリンク形式です。
+      </p>
+      <pre>magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&amp;dn=表示名&amp;tr=udp%3A%2F%2Ftracker.example%3A1337</pre>
       <table>
         <thead>
-          <tr><th>機能</th><th>説明</th></tr>
+          <tr><th>パラメータ</th><th>意味</th></tr>
         </thead>
         <tbody>
-          <tr>
-            <td><strong>NIC 固定 &amp; VPN Kill-Switch</strong></td>
-            <td>WireGuard / OpenVPN などの VPN アダプタ（<code>[VPN]</code> 表示）を選択して全通信（TCP / UDP DHT / HTTP・UDP トラッカー）を強制バインドします。Kill-Switch 有効時、VPN が切断された瞬間に全ソケットを遮断します。</td>
-          </tr>
-          <tr>
-            <td><strong>ピア暗号化 (MSE / PE)</strong></td>
-            <td>
-              <span class="badge b-green">MSE 強制</span> 平文ピアを完全に拒否（最高セキュリティ）<br />
-              <span class="badge b-amber">MSE 優先</span> 暗号化を優先し、非対応ピアのみ平文許可<br />
-              <span class="badge b-red">平文許可</span> 暗号化無効
-            </td>
-          </tr>
-          <tr>
-            <td><strong>匿名モード</strong></td>
-            <td>起動ごとに Peer ID をランダム化し、BEP 10 拡張ハンドシェイクにクライアント名・バージョンを含めません。</td>
-          </tr>
+          <tr><td><code>xt=urn:btih:...</code></td><td>トレントを一意に特定する SHA-1 InfoHash（40文字 16進 または 32文字 Base32 に対応）</td></tr>
+          <tr><td><code>dn=...</code></td><td>メタデータ取得完了までの仮表示名（任意）</td></tr>
+          <tr><td><code>tr=...</code></td><td>初期接続先のトラッカー URL（複数指定可、HTTP / HTTPS / UDP 対応）</td></tr>
         </tbody>
       </table>
-      <p>画面最下部のステータスバーで保護状態を常時確認できます：
+
+      <h3>Magnet リンクを追加する 3 つの方法</h3>
+      <ol>
+        <li><strong>ブラウザから直接クリックする（一番簡単）</strong><br />
+            Web ページ上の Magnet リンクをクリックすると、ブラウザの確認ポップアップ後に Trrent が自動でリンクを受け取り追加します（インストール時に「magnet: リンクを関連付ける」を ON にしている場合）。</li>
+        <li><strong>ツールバー「<code>+ Magnet 追加</code>」から貼り付ける</strong><br />
+            先にブラウザで Magnet リンクを「リンクのアドレスをコピー」してから「<code>+ Magnet 追加</code>」を押すと、<strong>クリップボードの Magnet URI が自動入力</strong>されます。保存先フォルダを確認して「追加する」を押すだけです。</li>
+        <li><strong>コマンドラインから渡す</strong><br />
+            <code>Trrent.exe "magnet:?xt=urn:btih:..."</code> のように起動引数で渡すと、既存インスタンスへ安全に転送されます。</li>
+      </ol>
+
+      <h3>追加後の流れ（「メタデータ取得中」について）</h3>
+      <div class="card">
+        <p>
+          Magnet リンクにはファイル一覧やピース情報が含まれていないため、追加直後は状態が <strong>「メタデータ取得中」</strong> になります。Trrent は以下の手順で自動的にメタデータを取得し、完了すると自動でダウンロードを開始します：
+        </p>
+        <ol>
+          <li>トラッカー（<code>tr</code>）および Mainline DHT（BEP 5）からピア候補を探索</li>
+          <li>ピアへ接続し、BEP 10 / BEP 9（<code>ut_metadata</code>）で <code>info</code> 辞書を受信</li>
+          <li>受信データの SHA-1 が InfoHash と完全一致することを検証したうえで本ダウンロードを開始</li>
+        </ol>
+      </div>
+
+      <div class="tip">
+        <strong>ヒント（メタデータ取得が進まないとき）</strong>：
+        <ul>
+          <li>「設定 → セキュリティ・VPN」で <strong>Mainline DHT (BEP 5)</strong> が有効になっていることを確認してください。</li>
+          <li>暗号化モードが「<code>MSE 強制</code>」の場合、暗号化非対応ピアからはメタデータを受け取れません。ピアが見つかりにくい Magnet では一時的に「<code>MSE 優先</code>」を試してください。</li>
+        </ul>
+      </div>
+
+      <h3>既存トレントの Magnet リンクをコピーする</h3>
+      <p>
+        トレント一覧で 1 件または複数件を選択して右クリック → 「<code>📋 Magnet URI をコピー</code>」を選ぶと、クリップボードへ Magnet リンクがコピーされます（複数選択時は改行区切りで一括コピー）。
+      </p>
+
+      <h2 id="queue">4. 順次ダウンロード &amp; 停滞時の自動後回し</h2>
+      <ul>
+        <li><strong>有効化</strong>: 「<code>⚙ 設定</code>」→「一般」タブの <strong>「順次ダウンロードを有効にする」</strong> を ON にし、「最大同時ダウンロード数」（1 つずつなら <code>1</code>）を設定します。</li>
+        <li><strong>順番の変更</strong>: トレント一覧左端の <code>#</code> 列がダウンロード順です。1 件または複数件を選択し、ツールバーの <code>▲ 上へ</code> / <code>▼ 下へ</code>、または右クリックメニュー（最上位へ / 上へ / 下へ / 最下位へ）で自由に並べ替えられます。</li>
+        <li><strong>停滞時の自動後回し</strong>: 「一定時間ダウンロードが進まない場合は自動でキュー最後尾へ後回しにする」（既定 180 秒）を ON にしておくと、シード不在などで停止したトレントを自動で最後尾へ回し、次の待機トレントを開始します。</li>
+      </ul>
+
+      <h2 id="autoremove">5. シード開始時の自動削除（.torrent 削除オプション）</h2>
+      <p>「<code>⚙ 設定</code>」→「一般」タブから以下を設定できます：</p>
+      <ul>
+        <li><strong>シード状態になった瞬間にトレント一覧から自動削除する</strong>: ダウンロード完了・ディスクフラッシュ完了と同時にリストから自動削除します。</li>
+        <li><strong>元の .torrent ファイルも同時に削除する</strong>: 上記に併せて読み込み元の <code>.torrent</code> ファイルのみ削除します。<strong>ダウンロードした本体ファイルは絶対に削除されません。</strong></li>
+      </ul>
+
+      <h2 id="migration">6. uTorrent Web からの設定引き継ぎ</h2>
+      <p>
+        ツールバーの「<code>⇄ uTorrent Web 設定インポート</code>」から、<code>%APPDATA%\uTorrent Web\settings.dat</code> と <code>.ses_state</code> を読み取り専用で解析し、保存先フォルダ・ディスクキャッシュ・DHT 18 項目を安全に移行できます（広告・アナリティクス・ウォレット関連キーは自動除外）。
+      </p>
+
+      <h2 id="security">7. セキュリティ &amp; VPN Kill-Switch</h2>
+      <p>「<code>⚙ 設定</code>」→「セキュリティ・VPN」タブで VPN アダプタ（<code>[VPN]</code> 表示）を選択し Kill-Switch を有効にすると、VPN 切断の瞬間にすべての通信を強制遮断して IP リークを防ぎます。下部ステータスバーで状態を常時確認できます：</p>
+      <p>
         <span class="badge b-green">🛡 保護中</span>
         <span class="badge b-amber">⚠ NIC 未固定</span>
         <span class="badge b-red">⛔ KILL-SWITCH 作動中</span>
       </p>
 
-      <h2 id="performance">5. 速度制限・パフォーマンス調整</h2>
+      <h2 id="bandwidth">8. トータル帯域・スケジュール設定</h2>
+      <p>
+        トータルの Download / Upload 速度上限（KB/s、<code>0</code> = 無制限）、低速モード上限、および 7曜日×24時間スケジューラはすべて「<code>⚙ 設定</code>」→「<strong>帯域・スケジュール</strong>」タブに集約されています。設定内容は <code>%APPDATA%\Trrent\config.json</code> へ即時保存され、次回起動時も維持されます。
+      </p>
+
+      <h2 id="shortcuts">9. 複数選択・右クリック・ショートカット</h2>
       <ul>
-        <li><strong>グローバル速度制限 &amp; 7×24 スケジューラ</strong>: 「<code>⚙ 設定</code>」→「帯域・スケジュール」で通常上限・低速モード上限（<code>0</code> = 無制限）を設定できます。スケジュールグリッドをクリックすると <code>緑（通常）→ 黄（低速）→ 赤（一時停止）</code> を時間帯ごとに設定できます。</li>
-        <li><strong>トレント個別速度制限</strong>: 下部「概要」タブの「個別 DL 上限 / UL 上限 (KB/s)」を入力して「適用」を押すと即座に反映され、<code>config.json</code> に保存されます。</li>
-        <li><strong>LRU RAM キャッシュ</strong>: 「接続・パフォーマンス」タブでキャッシュ容量（MB）を調整できます。書き込みをまとめてディスクへ反映し、高速ダウンロード時のディスク負荷を軽減します。</li>
-        <li><strong>パイプライン要求深度</strong>: ピア 1 台あたり同時に要求する 16KB ブロック数（既定 32）。高速回線では 48〜64 に増やすとスループットが向上します。</li>
+        <li><strong>複数選択</strong>: トレント一覧で <code>Ctrl + クリック</code> / <code>Shift + クリック</code> により複数トレントを同時選択し、右クリックやツールバーから一括開始・一括一時停止・一括削除・一括順番移動・Magnet 一括コピーが可能です。</li>
+        <li><strong><code>Delete</code> キー</strong>: 選択中の 1 件または複数件のトレントを削除確認付きで一括削除します。</li>
+        <li><strong><code>F1</code> キー</strong>: このヘルプマニュアルを開きます。</li>
       </ul>
 
-      <h2 id="contextmenu">6. 右クリックメニュー &amp; ショートカット</h2>
-      <h3>トレント一覧（上部）の右クリックメニュー</h3>
-      <ul>
-        <li><code>▶ 開始</code> / <code>⏸ 一時停止</code>: 選択中トレントの開始・一時停止</li>
-        <li><code>📂 保存先フォルダを開く</code>: ダウンロード先をエクスプローラーで開く</li>
-        <li><code>🔍 ハッシュ強制再チェック</code>: 既存ファイルの SHA-1 検証を実行</li>
-        <li><code>📶 シーケンシャル DL 切替</code>: 先頭ピースからの順次取得を切替</li>
-        <li><code>📋 Magnet URI をコピー</code>: 選択中トレントの Magnet URI をコピー</li>
-        <li><code>🗑 リストから削除</code>: トレント一覧から削除（保存済みファイルは削除されません）</li>
-      </ul>
-      <h3>ファイル一覧（下部「ファイル」タブ）の右クリックメニュー</h3>
-      <ul>
-        <li><code>📄 ファイルを開く</code>: 既定アプリでファイルを開く</li>
-        <li><code>📂 エクスプローラーで表示</code>: 該当ファイルを選択状態でフォルダを開く</li>
-        <li><code>📋 フルパスをコピー</code>: ファイルのフルパスをクリップボードへコピー</li>
-      </ul>
-      <h3>ショートカットキー</h3>
-      <ul>
-        <li><code>F1</code>: このヘルプページを開く</li>
-      </ul>
+      <h2 id="update">10. 自動アップデート</h2>
+      <p>
+        「設定 → 一般」で自動確認が ON の場合、起動時に公式 GitHub Releases (<code>https://api.github.com/repos/pfutoz/trrent/releases/latest</code>) のみを参照して新バージョンを確認します。ツールバーの「<code>🔄 更新確認</code>」からいつでも手動確認でき、新バージョンがある場合は承認後に公式 <code>TrrentSetup.exe</code> をダウンロードして安全に更新できます。
+      </p>
 
-      <h2 id="troubleshooting">7. トラブルシューティング</h2>
+      <h2 id="troubleshooting">11. トラブルシューティング</h2>
       <div class="card">
-        <p><strong>Q. ピアに接続できない / 速度が出ない</strong><br />
-        A. 暗号化モードが「<code>MSE 強制</code>」の場合、暗号化非対応ピアはすべて拒否されます。必要に応じて「設定 → セキュリティ・VPN」で「<code>MSE 優先</code>」へ切り替えてお試しください。</p>
         <p><strong>Q. 「⛔ KILL-SWITCH 作動中」のまま通信できない</strong><br />
-        A. バインドしている VPN アダプタが切断されています。VPN を再接続すると自動で保護状態に復帰します。VPN を使わずに通信する場合は「設定 → セキュリティ・VPN」で NIC を「自動」に変更してください。</p>
-        <p><strong>Q. トレントを削除したいがファイルが残る</strong><br />
-        A. 誤削除防止のため「リストから削除」は実ファイルを削除しません。実ファイルを削除する場合は「保存先フォルダを開く」から手動で削除してください。</p>
+        A. バインドしている VPN アダプタが切断されています。VPN を再接続すると自動で復帰します。通常回線へ戻す場合は「設定 → セキュリティ・VPN」で NIC を「自動」にしてください。</p>
+        <p><strong>Q. 速度が出ない / ピアに接続できない</strong><br />
+        A. 「設定 → セキュリティ・VPN」で暗号化モードが <code>MSE 強制</code> になっている場合、平文ピアを拒否します。必要に応じて <code>MSE 優先</code> をお試しください。</p>
       </div>
     </main>
   </div>

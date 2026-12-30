@@ -19,6 +19,10 @@ public sealed class MigrationReport
     public AppSettings PreviewSettings { get; set; } = new();
 }
 
+/// <summary>
+/// uTorrent Web の settings.dat および .ses_state を「読み取り専用」で解析し、
+/// 広告・アナリティクス・暗号資産ウォレット等の不要キーを安全に除外しつつ設定を移行するインポーター。
+/// </summary>
 public static class UtorrentWebImporter
 {
     private static readonly string[] TelemetryPrefixes =

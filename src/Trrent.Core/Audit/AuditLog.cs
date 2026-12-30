@@ -1,5 +1,8 @@
 namespace Trrent.Core.Audit;
 
+/// <summary>
+/// セキュリティ・通信監査ログのカテゴリ分類。
+/// </summary>
 public enum AuditCategory
 {
     Engine,

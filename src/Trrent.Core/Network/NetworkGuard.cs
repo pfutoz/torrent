@@ -22,6 +22,10 @@ public sealed class KillSwitchTrippedException : IOException
     public KillSwitchTrippedException(string message) : base(message) { }
 }
 
+/// <summary>
+/// ネットワークインターフェース（VPN アダプタ等）へのソケット強制バインドと、
+/// NIC 切断時に即座に全通信を遮断するリアルタイム VPN Kill-Switch を提供するセキュリティガード。
+/// </summary>
 public sealed class NetworkGuard : IDisposable
 {
     private static readonly string[] VpnKeywords =

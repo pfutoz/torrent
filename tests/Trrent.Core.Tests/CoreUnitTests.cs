@@ -302,4 +302,102 @@ public class CoreUnitTests
         Assert.Equal(999, engine.Settings.PerTorrentLimits[hashHex].DownloadLimitKBps);
         Assert.Equal(222, engine.Settings.PerTorrentLimits[hashHex].UploadLimitKBps);
     }
+
+    [Fact]
+    public async Task TorrentEngine_SequentialQueue_ReordersAndDemotesStalledTorrent()
+    {
+        var settings = new AppSettings
+        {
+            ListenPort = 0,
+            EnableDht = false,
+            EnablePex = false,
+            SequentialQueueEnabled = true,
+            MaxActiveDownloads = 1,
+            StallDemoteEnabled = true,
+            StallDemoteTimeoutSeconds = 60
+        };
+
+        using var engine = new TorrentEngine(settings);
+        Assert.True(MagnetLink.TryParse("magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=First", out var m1));
+        Assert.True(MagnetLink.TryParse("magnet:?xt=urn:btih:2222222222222222222222222222222222222222&dn=Second", out var m2));
+        Assert.True(MagnetLink.TryParse("magnet:?xt=urn:btih:3333333333333333333333333333333333333333&dn=Third", out var m3));
+
+        var s1 = engine.AddMagnet(m1!, autoStart: false);
+        var s2 = engine.AddMagnet(m2!, autoStart: false);
+        var s3 = engine.AddMagnet(m3!, autoStart: false);
+
+        // 初期順: s1(1), s2(2), s3(3) → s3 を最上位へ移動
+        engine.MoveQueueOrder(new[] { s3.InfoHashHex }, QueueMoveDirection.Top);
+        Assert.Equal(1, s3.QueueOrder);
+        Assert.Equal(2, s1.QueueOrder);
+        Assert.Equal(3, s2.QueueOrder);
+
+        // キュー評価: 上位1件(s3)のみ開始し、s1/s2 は Queued になる
+        await engine.EvaluateQueueAsync();
+        Assert.Equal(TorrentState.FetchingMetadata, s3.State);
+        Assert.Equal(TorrentState.Queued, s1.State);
+        Assert.Equal(TorrentState.Queued, s2.State);
+
+        // 停滞検知: s3 の最終進行時刻を 120 秒前とみなすと自動で最後尾へ後回しになり s1 が開始される
+        var futureUtc = s3.LastProgressUtc.AddSeconds(120);
+        await engine.EvaluateStalledAndQueueAsync(futureUtc);
+        Assert.Equal(3, s3.QueueOrder);
+        Assert.Equal(TorrentState.Queued, s3.State);
+        Assert.Equal(1, s1.QueueOrder);
+        Assert.Equal(TorrentState.FetchingMetadata, s1.State);
+    }
+
+    [Fact]
+    public async Task TorrentEngine_RemoveOnSeedStart_RemovesSession_And_DeletesOnlyTorrentFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "trrent_seedrem_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var dataFile = Path.Combine(tempDir, "payload.bin");
+            await File.WriteAllBytesAsync(dataFile, RandomNumberGenerator.GetBytes(32768));
+
+            var torrentFile = Path.Combine(tempDir, "payload.torrent");
+            var torrentBytes = TorrentMetadata.CreateTorrentBytes(dataFile, pieceLength: 16384);
+            await File.WriteAllBytesAsync(torrentFile, torrentBytes);
+
+            var meta = TorrentMetadata.FromBytes(torrentBytes);
+            var settings = new AppSettings
+            {
+                ListenPort = 0,
+                EnableDht = false,
+                EnablePex = false,
+                RemoveOnSeedStart = true,
+                DeleteTorrentFileOnSeedRemove = true
+            };
+
+            using var engine = new TorrentEngine(settings);
+            var session = engine.AddTorrent(meta, tempDir, sequential: false, autoStart: false, sourceTorrentFilePath: torrentFile);
+            Assert.True(engine.ContainsTorrent(meta.InfoHashHex));
+
+            // 完了ハンドラを実行
+            await engine.HandleSessionCompletedAsync(session);
+
+            Assert.False(engine.ContainsTorrent(meta.InfoHashHex));
+            Assert.False(File.Exists(torrentFile)); // .torrent ファイルのみ削除される
+            Assert.True(File.Exists(dataFile));     // 本体データファイルは絶対に削除されない
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void AutoUpdater_ParsesVersions_And_ValidatesTrustedGitHubUrls()
+    {
+        Assert.True(Trrent.Core.Update.AutoUpdater.TryParseVersionTag("v1.2.0", out var v120));
+        Assert.True(Trrent.Core.Update.AutoUpdater.TryParseVersionTag("v1.3.0-beta", out var v130));
+        Assert.True(v130 > v120);
+
+        Assert.True(Trrent.Core.Update.AutoUpdater.IsTrustedGitHubUrl("https://github.com/pfutoz/trrent/releases/download/v1.2.0/TrrentSetup.exe"));
+        Assert.True(Trrent.Core.Update.AutoUpdater.IsTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123"));
+        Assert.False(Trrent.Core.Update.AutoUpdater.IsTrustedGitHubUrl("http://github.com/pfutoz/trrent/TrrentSetup.exe"));
+        Assert.False(Trrent.Core.Update.AutoUpdater.IsTrustedGitHubUrl("https://evil.example.com/TrrentSetup.exe"));
+    }
 }

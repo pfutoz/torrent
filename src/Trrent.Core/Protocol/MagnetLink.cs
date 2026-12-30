@@ -2,6 +2,10 @@ using System.Text;
 
 namespace Trrent.Core.Protocol;
 
+/// <summary>
+/// Magnet URI（magnet:?xt=urn:btih:...）のパーサー。
+/// 40文字 16進形式および 32文字 Base32 形式の InfoHash、表示名（dn）、複数トラッカー（tr）を解析する。
+/// </summary>
 public sealed class MagnetLink
 {
     public byte[] InfoHash { get; init; } = Array.Empty<byte>();

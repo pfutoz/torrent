@@ -1,7 +1,8 @@
 namespace Trrent.Core.Crypto;
 
 /// <summary>
-/// Pure C# RC4 stream cipher used by BitTorrent Message Stream Encryption (MSE/PE).
+/// BitTorrent の Message Stream Encryption (MSE/PE) で使用する純粋 C# 実装の RC4 ストリーム暗号。
+/// 仕様に従い鍵スケジュール生成後に先頭 1024 バイトを破棄（Discard）して暗号化通信を行う。
 /// </summary>
 public sealed class Rc4
 {

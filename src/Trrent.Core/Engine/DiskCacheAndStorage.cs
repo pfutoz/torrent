@@ -5,7 +5,7 @@ using Trrent.Core.Protocol;
 namespace Trrent.Core.Engine;
 
 /// <summary>
-/// Thread-safe LRU piece cache in RAM that coalesces writes and accelerates seeding reads.
+/// 書き込み結合とシード読み込み高速化を行うスレッドセーフな LRU 方式 RAM ピースキャッシュ。
 /// </summary>
 public sealed class DiskCache
 {

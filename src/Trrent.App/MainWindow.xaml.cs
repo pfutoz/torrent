@@ -2,8 +2,10 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -15,9 +17,11 @@ using Trrent.Core.Protocol;
 
 namespace Trrent.App;
 
+/// <summary>トレント一覧 DataGrid 用の表示行モデル。</summary>
 public sealed class TorrentRowViewModel
 {
     public string InfoHashHex { get; init; } = string.Empty;
+    public int QueueOrder { get; init; }
     public string Name { get; init; } = string.Empty;
     public string SizeText { get; init; } = string.Empty;
     public double ProgressPercent { get; init; }
@@ -31,6 +35,7 @@ public sealed class TorrentRowViewModel
     public string SavePath { get; init; } = string.Empty;
 }
 
+/// <summary>下部「ファイル」タブ用の表示行モデル。</summary>
 public sealed class FileDetailRow
 {
     public int Index { get; init; }
@@ -41,6 +46,7 @@ public sealed class FileDetailRow
     public FilePriority[] PriorityChoices => Enum.GetValues<FilePriority>();
 }
 
+/// <summary>下部「ピア」タブ用の表示行モデル。</summary>
 public sealed class PeerDetailRow
 {
     public string EndPoint { get; init; } = string.Empty;
@@ -53,14 +59,20 @@ public sealed class PeerDetailRow
     public int InFlightRequests { get; init; }
 }
 
+/// <summary>
+/// Trrent のメインデスクトップウィンドウ。
+/// トレント一覧（複数選択・Delete削除・順次ダウンロード順変更）、詳細インスペクタ 5 タブ、
+/// システムトレイ常駐、自動アップデート確認、HTML ヘルプ起動を統合管理する。
+/// </summary>
 public partial class MainWindow : Window
 {
     private readonly TorrentEngine _engine;
     private readonly DispatcherTimer _uiTimer;
     private readonly ObservableCollection<AuditEntry> _auditEntries = new();
+    private readonly HashSet<string> _selectedInfoHashes = new(StringComparer.OrdinalIgnoreCase);
+
     private System.Windows.Forms.NotifyIcon? _trayIcon;
-    private string? _selectedInfoHash;
-    private string? _lastInspectorInfoHash;
+    private string? _primarySelectedHash;
     private bool _forceExit;
     private bool _updatingSelectionUi;
 
@@ -76,6 +88,7 @@ public partial class MainWindow : Window
 
         SetupTrayIcon();
 
+        // 500ms 周期で速度・進捗・ステータスバーを滑らかに更新
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _uiTimer.Tick += (_, _) => RefreshUi();
         _uiTimer.Start();
@@ -83,6 +96,16 @@ public partial class MainWindow : Window
         RefreshUi();
         if (startMinimized)
             Hide();
+
+        // 起動時の自動アップデート確認（有効時のみ、起動直後のUIを妨げないよう 2.5 秒後に実行）
+        if (_engine.Settings.AutoCheckUpdates)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(2500);
+                await CheckForUpdatesInternalAsync(silentIfUpToDate: true);
+            });
+        }
     }
 
     private void SetupTrayIcon()
@@ -177,10 +200,11 @@ public partial class MainWindow : Window
 
     private void RefreshUi()
     {
-        var snapshots = _engine.GetAllSnapshots(_selectedInfoHash);
+        var snapshots = _engine.GetAllSnapshots(_primarySelectedHash);
         var rows = snapshots.Select(s => new TorrentRowViewModel
         {
             InfoHashHex = s.InfoHashHex,
+            QueueOrder = s.QueueOrder,
             Name = s.Name,
             SizeText = s.TotalLength > 0 ? FormatHelper.FormatBytes(s.TotalLength) : "-",
             ProgressPercent = s.ProgressPercent,
@@ -193,18 +217,19 @@ public partial class MainWindow : Window
             SavePath = s.SavePath
         }).ToList();
 
+        // 複数選択状態を保持したまま一覧を更新する
         _updatingSelectionUi = true;
         TorrentsGrid.ItemsSource = rows;
-        if (_selectedInfoHash is not null)
+        TorrentsGrid.SelectedItems.Clear();
+        foreach (var row in rows)
         {
-            var match = rows.FirstOrDefault(r => r.InfoHashHex == _selectedInfoHash);
-            if (match is not null)
-                TorrentsGrid.SelectedItem = match;
+            if (_selectedInfoHashes.Contains(row.InfoHashHex))
+                TorrentsGrid.SelectedItems.Add(row);
         }
         _updatingSelectionUi = false;
 
-        var selectedSnap = _selectedInfoHash is not null
-            ? snapshots.FirstOrDefault(s => s.InfoHashHex == _selectedInfoHash)
+        var selectedSnap = _primarySelectedHash is not null
+            ? snapshots.FirstOrDefault(s => s.InfoHashHex == _primarySelectedHash)
             : null;
         UpdateInspector(selectedSnap);
         UpdateStatusBar(snapshots);
@@ -212,15 +237,16 @@ public partial class MainWindow : Window
 
     private void UpdateInspector(TorrentSnapshot? snap)
     {
+        var dlTxt = _engine.Settings.GlobalDownloadLimitKBps > 0 ? $"{_engine.Settings.GlobalDownloadLimitKBps} KB/s" : "無制限";
+        var ulTxt = _engine.Settings.GlobalUploadLimitKBps > 0 ? $"{_engine.Settings.GlobalUploadLimitKBps} KB/s" : "無制限";
+        GlobalLimitSummaryText.Text = $"トータル帯域制限: DL {dlTxt} / UL {ulTxt}";
+
         if (snap is null)
         {
-            _lastInspectorInfoHash = null;
             InfoHashText.Text = "InfoHash: トレントを選択してください";
             SavePathInfoText.Text = "保存先: -";
             TransferInfoText.Text = "転送量: -";
             PiecesInfoText.Text = "ピース: -";
-            SelectedDlLimitBox.Text = string.Empty;
-            SelectedUlLimitBox.Text = string.Empty;
             PieceMapCanvas.Children.Clear();
             FilesDetailGrid.ItemsSource = null;
             PeersDetailGrid.ItemsSource = null;
@@ -233,14 +259,6 @@ public partial class MainWindow : Window
         TransferInfoText.Text = $"ダウンロード済: {FormatHelper.FormatBytes(snap.TotalDownloaded)}   アップロード済: {FormatHelper.FormatBytes(snap.TotalUploaded)}   共有比: {snap.Ratio:0.00}";
         PiecesInfoText.Text = $"ピース: {snap.HavePieces} / {snap.PieceCount} ({snap.ProgressPercent:0.0}%)";
         SelectedSequentialCheck.IsChecked = snap.SequentialDownload;
-
-        // Only populate limit inputs when selection changes so 500ms refresh never overwrites user edits
-        if (!string.Equals(_lastInspectorInfoHash, snap.InfoHashHex, StringComparison.OrdinalIgnoreCase))
-        {
-            _lastInspectorInfoHash = snap.InfoHashHex;
-            SelectedDlLimitBox.Text = snap.DownloadLimitKBps.ToString();
-            SelectedUlLimitBox.Text = snap.UploadLimitKBps.ToString();
-        }
 
         DrawPieceMap(snap.PieceMap);
 
@@ -279,7 +297,7 @@ public partial class MainWindow : Window
 
         int buckets = Math.Min(map.Length, Math.Max(1, (int)(width / 2)));
         double bucketWidth = width / buckets;
-        var completedBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246));
+        var completedBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
 
         for (int b = 0; b < buckets; b++)
         {
@@ -309,22 +327,28 @@ public partial class MainWindow : Window
         var guard = _engine.NetworkGuard;
         if (guard.IsKillSwitchTripped)
         {
-            KillSwitchBadge.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(185, 28, 28));
+            KillSwitchBadge.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(254, 226, 226));
+            KillSwitchStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(153, 27, 27));
             KillSwitchStatusText.Text = "⛔ KILL-SWITCH 作動中（全通信停止）";
         }
         else if (!string.IsNullOrWhiteSpace(guard.BoundInterfaceId))
         {
-            KillSwitchBadge.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 128, 61));
+            KillSwitchBadge.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 252, 231));
+            KillSwitchStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 101, 52));
             KillSwitchStatusText.Text = $"🛡 保護中: {guard.BoundInterfaceName} ({guard.BoundIPv4})";
         }
         else
         {
-            KillSwitchBadge.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(120, 53, 15));
+            KillSwitchBadge.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(254, 243, 199));
+            KillSwitchStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(146, 64, 14));
             KillSwitchStatusText.Text = "⚠ NIC 未固定（設定で VPN 固定可能）";
         }
 
         EncryptionStatusText.Text = $"🔒 {FormatHelper.FormatEncryption(_engine.Settings.EncryptionMode)}";
         AnonStatusText.Text = _engine.Settings.AnonymousMode ? "👤 匿名 ON" : "👤 匿名 OFF";
+        QueueModeText.Text = _engine.Settings.SequentialQueueEnabled
+            ? $"順次DL: ON（同時{_engine.Settings.MaxActiveDownloads}件）"
+            : "順次DL: OFF";
 
         var mode = _engine.Bandwidth.GetEffectiveMode();
         SpeedModeButton.Content = _engine.Settings.ScheduleEnabled
@@ -343,12 +367,43 @@ public partial class MainWindow : Window
     private void TorrentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_updatingSelectionUi) return;
-        if (TorrentsGrid.SelectedItem is TorrentRowViewModel row)
-            _selectedInfoHash = row.InfoHashHex;
-        else
-            _selectedInfoHash = null;
+
+        _selectedInfoHashes.Clear();
+        string? first = null;
+        foreach (var item in TorrentsGrid.SelectedItems)
+        {
+            if (item is TorrentRowViewModel row)
+            {
+                _selectedInfoHashes.Add(row.InfoHashHex);
+                first ??= row.InfoHashHex;
+            }
+        }
+        _primarySelectedHash = first;
         RefreshUi();
     }
+
+    private void TorrentsGrid_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete && _selectedInfoHashes.Count > 0 && Keyboard.FocusedElement is not System.Windows.Controls.TextBox)
+        {
+            e.Handled = true;
+            RemoveSelected_Click(sender, e);
+        }
+    }
+
+    private List<TorrentSession> GetSelectedSessions()
+    {
+        var list = new List<TorrentSession>();
+        foreach (var hash in _selectedInfoHashes)
+        {
+            var s = _engine.GetSession(hash);
+            if (s is not null) list.Add(s);
+        }
+        return list;
+    }
+
+    private TorrentSession? GetPrimarySelectedSession() =>
+        _primarySelectedHash is not null ? _engine.GetSession(_primarySelectedHash) : null;
 
     private void AddTorrentFile_Click(object sender, RoutedEventArgs e)
     {
@@ -371,7 +426,7 @@ public partial class MainWindow : Window
             var meta = TorrentMetadata.FromFile(path);
             if (_engine.ContainsTorrent(meta.InfoHashHex))
             {
-                _selectedInfoHash = meta.InfoHashHex;
+                SelectSingleTorrent(meta.InfoHashHex);
                 _engine.Audit.Info(AuditCategory.Engine, $"既に登録・通信中のため追加をスキップしました: {meta.Name}");
                 RefreshUi();
                 return;
@@ -384,13 +439,14 @@ public partial class MainWindow : Window
                     Owner = this
                 };
                 if (addDlg.ShowDialog() == true)
-                    _engine.AddTorrent(meta, addDlg.SelectedSavePath, addDlg.SequentialDownload, addDlg.AutoStart);
+                    _engine.AddTorrent(meta, addDlg.SelectedSavePath, addDlg.SequentialDownload, addDlg.AutoStart, sourceTorrentFilePath: path);
             }
             else
             {
-                _engine.AddTorrent(meta);
+                _engine.AddTorrent(meta, sourceTorrentFilePath: path);
             }
-            _selectedInfoHash = meta.InfoHashHex;
+
+            SelectSingleTorrent(meta.InfoHashHex);
             RefreshUi();
         }
         catch (Exception ex)
@@ -418,15 +474,22 @@ public partial class MainWindow : Window
         {
             if (_engine.ContainsTorrent(addDlg.ParsedMagnet.InfoHashHex))
             {
-                _selectedInfoHash = addDlg.ParsedMagnet.InfoHashHex;
+                SelectSingleTorrent(addDlg.ParsedMagnet.InfoHashHex);
                 _engine.Audit.Info(AuditCategory.Engine, $"既に登録・通信中のため追加をスキップしました: {addDlg.ParsedMagnet.DisplayName}");
                 RefreshUi();
                 return;
             }
             _engine.AddMagnet(addDlg.ParsedMagnet, addDlg.SelectedSavePath, addDlg.SequentialDownload, addDlg.AutoStart);
-            _selectedInfoHash = addDlg.ParsedMagnet.InfoHashHex;
+            SelectSingleTorrent(addDlg.ParsedMagnet.InfoHashHex);
             RefreshUi();
         }
+    }
+
+    private void SelectSingleTorrent(string infoHashHex)
+    {
+        _selectedInfoHashes.Clear();
+        _selectedInfoHashes.Add(infoHashHex);
+        _primarySelectedHash = infoHashHex;
     }
 
     private void ImportUtorrent_Click(object sender, RoutedEventArgs e)
@@ -443,9 +506,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    private void OpenSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsAtTab(0);
+    private void OpenBandwidthSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsAtTab(2);
+
+    private void OpenSettingsAtTab(int tabIndex)
     {
-        var dlg = new SettingsDialog(_engine.Settings) { Owner = this };
+        var dlg = new SettingsDialog(_engine.Settings, initialTabIndex: tabIndex) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
             _engine.ApplySettings(dlg.ResultSettings, saveToDisk: true);
@@ -463,38 +529,101 @@ public partial class MainWindow : Window
         RefreshUi();
     }
 
-    private TorrentSession? GetSelectedSession() =>
-        _selectedInfoHash is not null ? _engine.GetSession(_selectedInfoHash) : null;
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        await CheckForUpdatesInternalAsync(silentIfUpToDate: false);
+    }
+
+    private async Task CheckForUpdatesInternalAsync(bool silentIfUpToDate)
+    {
+        try
+        {
+            var curVer = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 2, 0);
+            var normalizedCur = new Version(curVer.Major, curVer.Minor, Math.Max(0, curVer.Build));
+            var info = await _engine.Updater.CheckForUpdateAsync(normalizedCur);
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (info is null)
+                {
+                    if (!silentIfUpToDate)
+                        System.Windows.MessageBox.Show("アップデート情報の取得に失敗しました。ネットワーク接続または VPN 状態を確認してください。", "アップデート確認", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (info.HasUpdate)
+                {
+                    var dlg = new UpdateDialog(_engine.Updater, info) { Owner = this };
+                    dlg.ShowDialog();
+                    if (dlg.ShouldExitForUpdate)
+                        ExitApplication();
+                }
+                else if (!silentIfUpToDate)
+                {
+                    System.Windows.MessageBox.Show($"Trrent は最新バージョンです（現在: v{normalizedCur.ToString(3)}）。", "アップデート確認", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            if (!silentIfUpToDate)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                    System.Windows.MessageBox.Show($"アップデート確認中にエラーが発生しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error));
+            }
+        }
+    }
+
+    // === 複数選択一括操作ハンドラ ===
 
     private void StartSelected_Click(object sender, RoutedEventArgs e)
     {
-        GetSelectedSession()?.Start();
+        foreach (var s in GetSelectedSessions())
+            s.Start();
         RefreshUi();
     }
 
     private async void PauseSelected_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
-        if (s is not null) await s.PauseAsync();
+        foreach (var s in GetSelectedSessions())
+            await s.PauseAsync();
         RefreshUi();
     }
 
     private async void RemoveSelected_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
-        if (s is null) return;
-        if (System.Windows.MessageBox.Show($"「{s.Name}」をリストから削除しますか？（保存済みファイルは削除されません）",
-            "確認", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        var targets = GetSelectedSessions();
+        if (targets.Count == 0) return;
+
+        string prompt = targets.Count == 1
+            ? $"「{targets[0].Name}」をリストから削除しますか？（保存済みファイルは削除されません）"
+            : $"選択した {targets.Count} 件のトレントをリストから削除しますか？（保存済みファイルは削除されません）";
+
+        if (System.Windows.MessageBox.Show(prompt, "削除確認", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
-            await _engine.RemoveTorrentAsync(s.InfoHashHex);
-            _selectedInfoHash = null;
+            foreach (var s in targets)
+                await _engine.RemoveTorrentAsync(s.InfoHashHex);
+            _selectedInfoHashes.Clear();
+            _primarySelectedHash = null;
             RefreshUi();
         }
     }
 
+    private void MoveQueueTop_Click(object sender, RoutedEventArgs e) => MoveSelectedQueue(QueueMoveDirection.Top);
+    private void MoveQueueUp_Click(object sender, RoutedEventArgs e) => MoveSelectedQueue(QueueMoveDirection.Up);
+    private void MoveQueueDown_Click(object sender, RoutedEventArgs e) => MoveSelectedQueue(QueueMoveDirection.Down);
+    private void MoveQueueBottom_Click(object sender, RoutedEventArgs e) => MoveSelectedQueue(QueueMoveDirection.Bottom);
+
+    private void MoveSelectedQueue(QueueMoveDirection dir)
+    {
+        if (_selectedInfoHashes.Count == 0) return;
+        _engine.MoveQueueOrder(_selectedInfoHashes, dir);
+        RefreshUi();
+    }
+
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
+        var s = GetPrimarySelectedSession();
         if (s is null) return;
         var path = s.GetPrimaryOpenPath();
         if (Directory.Exists(path))
@@ -503,90 +632,52 @@ public partial class MainWindow : Window
 
     private async void ForceRecheck_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
-        if (s is not null) await s.ForceRecheckAsync();
+        foreach (var s in GetSelectedSessions())
+            await s.ForceRecheckAsync();
         RefreshUi();
     }
 
     private void ToggleSequential_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
-        if (s is not null) s.SequentialDownload = !s.SequentialDownload;
+        foreach (var s in GetSelectedSessions())
+            s.SequentialDownload = !s.SequentialDownload;
         RefreshUi();
     }
 
     private void SelectedSequential_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
-        if (s is not null) s.SequentialDownload = SelectedSequentialCheck.IsChecked == true;
-    }
-
-    private void ApplyPerTorrentLimit_Click(object sender, RoutedEventArgs e)
-    {
-        var s = GetSelectedSession();
-        if (s is null) return;
-
-        if (!TryParseNonNegativeInt(SelectedDlLimitBox.Text, out int dl) ||
-            !TryParseNonNegativeInt(SelectedUlLimitBox.Text, out int ul))
-        {
-            System.Windows.MessageBox.Show("DL/UL 上限は 0 以上の整数 (KB/s) で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        _engine.SetPerTorrentLimits(s.InfoHashHex, dl, ul, saveToDisk: true);
-        SelectedDlLimitBox.Text = dl.ToString();
-        SelectedUlLimitBox.Text = ul.ToString();
-        RefreshUi();
-    }
-
-    private static bool TryParseNonNegativeInt(string raw, out int value)
-    {
-        var normalized = NormalizeDigits(raw);
-        if (int.TryParse(normalized, out int v) && v >= 0)
-        {
-            value = Math.Min(v, 1_000_000);
-            return true;
-        }
-        value = 0;
-        return false;
-    }
-
-    private static string NormalizeDigits(string input)
-    {
-        var sb = new System.Text.StringBuilder(input.Length);
-        foreach (char c in input.Trim())
-        {
-            if (c >= '０' && c <= '９') sb.Append((char)(c - '０' + '0'));
-            else if (c is ',' or ' ' or '　') continue;
-            else sb.Append(c);
-        }
-        return sb.ToString();
+        bool val = SelectedSequentialCheck.IsChecked == true;
+        foreach (var s in GetSelectedSessions())
+            s.SequentialDownload = val;
     }
 
     private void CopyMagnet_Click(object sender, RoutedEventArgs e)
     {
-        var s = GetSelectedSession();
-        if (s is null) return;
-        var uri = s.Metadata?.ToMagnetUri() ?? $"magnet:?xt=urn:btih:{s.InfoHashHex}";
-        System.Windows.Clipboard.SetText(uri);
+        var targets = GetSelectedSessions();
+        if (targets.Count == 0) return;
+        var lines = targets.Select(s => s.Metadata?.ToMagnetUri() ?? $"magnet:?xt=urn:btih:{s.InfoHashHex}");
+        System.Windows.Clipboard.SetText(string.Join(Environment.NewLine, lines));
     }
 
     private void FilePriority_Changed(object sender, SelectionChangedEventArgs e)
     {
-        var s = GetSelectedSession();
+        var s = GetPrimarySelectedSession();
         if (s is null) return;
         if (sender is System.Windows.Controls.ComboBox cb && cb.DataContext is FileDetailRow row)
             s.SetFilePriority(row.Index, row.Priority);
     }
 
-    private void ForceReannounce_Click(object sender, RoutedEventArgs e) =>
-        GetSelectedSession()?.ForceReannounce();
+    private void ForceReannounce_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var s in GetSelectedSessions())
+            s.ForceReannounce();
+    }
 
     private void OpenHelp_Click(object sender, RoutedEventArgs e) => OpenHelp();
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.F1)
+        if (e.Key == Key.F1)
         {
             OpenHelp();
             e.Handled = true;
@@ -614,7 +705,7 @@ public partial class MainWindow : Window
 
     private string? GetSelectedFileFullPath()
     {
-        var s = GetSelectedSession();
+        var s = GetPrimarySelectedSession();
         if (s is null || s.Metadata is null || FilesDetailGrid.SelectedItem is not FileDetailRow row)
             return null;
 
@@ -660,14 +751,7 @@ public partial class MainWindow : Window
         _auditEntries.Clear();
     }
 
-    private void Window_DragOver(object sender, System.Windows.DragEventArgs e)
-    {
-        e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)
-            ? System.Windows.DragDropEffects.Copy
-            : System.Windows.DragDropEffects.None;
-        e.Handled = true;
-    }
-
+    /// <summary>セカンダリインスタンスから Named Pipe 経由で転送された引数を受け取る。</summary>
     public void ReceiveExternalArguments(string[] args)
     {
         RestoreFromTray();
@@ -687,6 +771,7 @@ public partial class MainWindow : Window
             HandleCommandLineTargets(targets);
     }
 
+    /// <summary>コマンドライン引数（.torrent パスまたは magnet: URI）を処理する。</summary>
     public void HandleCommandLineTargets(IEnumerable<string> args)
     {
         foreach (var arg in args)
@@ -699,13 +784,13 @@ public partial class MainWindow : Window
                 {
                     if (_engine.ContainsTorrent(mag.InfoHashHex))
                     {
-                        _selectedInfoHash = mag.InfoHashHex;
+                        SelectSingleTorrent(mag.InfoHashHex);
                         _engine.Audit.Info(AuditCategory.Engine, $"既に登録・通信中のため追加をスキップしました: {mag.DisplayName}");
                     }
                     else
                     {
                         _engine.AddMagnet(mag);
-                        _selectedInfoHash = mag.InfoHashHex;
+                        SelectSingleTorrent(mag.InfoHashHex);
                     }
                     RefreshUi();
                 }
@@ -715,6 +800,14 @@ public partial class MainWindow : Window
                 HandleAddTorrentFile(arg);
             }
         }
+    }
+
+    private void Window_DragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)
+            ? System.Windows.DragDropEffects.Copy
+            : System.Windows.DragDropEffects.None;
+        e.Handled = true;
     }
 
     private void Window_Drop(object sender, System.Windows.DragEventArgs e)

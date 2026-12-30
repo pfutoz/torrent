@@ -9,13 +9,32 @@ using Trrent.Core.Crypto;
 using Trrent.Core.Discovery;
 using Trrent.Core.Network;
 using Trrent.Core.Protocol;
+using Trrent.Core.Update;
 
 namespace Trrent.Core.Engine;
 
+/// <summary>
+/// 順次ダウンロードキューにおける順番移動方向。
+/// </summary>
+public enum QueueMoveDirection
+{
+    Top,
+    Up,
+    Down,
+    Bottom
+}
+
+/// <summary>
+/// Trrent の中核オーケストレータ。
+/// 全トレントセッション、TCP リスナー、Mainline DHT、NetworkGuard（NIC固定/Kill-Switch）、
+/// 帯域制御、LRU キャッシュ、順次ダウンロードキュー（停滞時自動後回し含む）、自動アップデータを統合管理する。
+/// </summary>
 public sealed class TorrentEngine : IDisposable
 {
     private readonly ConcurrentDictionary<string, TorrentSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _listenerLock = new();
+    private readonly object _queueLock = new();
+    private readonly Timer _queueWatchdog;
 
     private Socket? _listenerSocket;
     private CancellationTokenSource? _listenerCts;
@@ -28,6 +47,7 @@ public sealed class TorrentEngine : IDisposable
     public TrackerClient TrackerClient { get; }
     public BandwidthController Bandwidth { get; }
     public DiskCache DiskCache { get; }
+    public AutoUpdater Updater { get; }
     public byte[] LocalPeerId { get; private set; }
     public int ListenPort { get; private set; }
 
@@ -42,12 +62,17 @@ public sealed class TorrentEngine : IDisposable
         TrackerClient = new TrackerClient(NetworkGuard, Audit);
         Bandwidth = new BandwidthController(settings);
         DiskCache = new DiskCache(settings.DiskCacheSizeMb);
+        Updater = new AutoUpdater(NetworkGuard, Audit);
         LocalPeerId = GeneratePeerId(settings);
 
         NetworkGuard.KillSwitchStateChanged += OnKillSwitchStateChanged;
         NetworkGuard.Configure(settings.BoundInterfaceId, settings.BoundInterfaceName, settings.KillSwitchEnabled);
+
+        // 5秒ごとに順次ダウンロードキューおよび停滞トレント自動後回しを評価する
+        _queueWatchdog = new Timer(_ => _ = EvaluateStalledAndQueueAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>TCP リスナーおよび DHT を起動する。</summary>
     public void Start()
     {
         Audit.Info(AuditCategory.Engine, $"Trrent コアエンジン起動 (暗号化={Settings.EncryptionMode}, 匿名モード={Settings.AnonymousMode}, キャッシュ={Settings.DiskCacheSizeMb}MB)");
@@ -56,6 +81,7 @@ public sealed class TorrentEngine : IDisposable
             Dht.Start(Settings.ListenPort, Settings.DhtBootstrapNodes);
     }
 
+    /// <summary>設定変更をエンジン全体へ即時反映し、必要に応じて config.json へ保存する。</summary>
     public void ApplySettings(AppSettings newSettings, bool saveToDisk = true)
     {
         bool nicChanged = Settings.BoundInterfaceId != newSettings.BoundInterfaceId ||
@@ -89,13 +115,17 @@ public sealed class TorrentEngine : IDisposable
             SettingsStore.ApplyWindowsAutoStart(newSettings.AutoStartWithWindows);
         }
 
+        _ = EvaluateQueueAsync();
+
         Audit.Info(AuditCategory.Engine,
-            $"設定を適用しました (DL上限={newSettings.GlobalDownloadLimitKBps} KB/s, UL上限={newSettings.GlobalUploadLimitKBps} KB/s, 低速DL={newSettings.AltDownloadLimitKBps} KB/s, 低速UL={newSettings.AltUploadLimitKBps} KB/s)");
+            $"設定を適用しました (DL上限={newSettings.GlobalDownloadLimitKBps} KB/s, UL上限={newSettings.GlobalUploadLimitKBps} KB/s, 順次キュー={newSettings.SequentialQueueEnabled})");
     }
 
+    /// <summary>指定 InfoHash のトレントが既に登録されているか判定する。</summary>
     public bool ContainsTorrent(string infoHashHex) =>
         _sessions.ContainsKey(infoHashHex);
 
+    /// <summary>トレント個別の速度制限を適用し、config.json へ永続化する。</summary>
     public void SetPerTorrentLimits(string infoHashHex, int downloadLimitKBps, int uploadLimitKBps, bool saveToDisk = true)
     {
         downloadLimitKBps = Math.Max(0, downloadLimitKBps);
@@ -122,7 +152,13 @@ public sealed class TorrentEngine : IDisposable
         Audit.Info(AuditCategory.Engine, $"個別帯域制限を保存しました ({infoHashHex[..Math.Min(8, infoHashHex.Length)]}...): DL={downloadLimitKBps} KB/s, UL={uploadLimitKBps} KB/s");
     }
 
-    public TorrentSession AddTorrent(TorrentMetadata metadata, string? savePath = null, bool? sequential = null, bool autoStart = true)
+    /// <summary>.torrent メタデータからトレントを追加する。</summary>
+    public TorrentSession AddTorrent(
+        TorrentMetadata metadata,
+        string? savePath = null,
+        bool? sequential = null,
+        bool autoStart = true,
+        string? sourceTorrentFilePath = null)
     {
         if (_sessions.TryGetValue(metadata.InfoHashHex, out var existing))
             return existing;
@@ -131,22 +167,14 @@ public sealed class TorrentEngine : IDisposable
             this,
             metadata,
             string.IsNullOrWhiteSpace(savePath) ? Settings.SavePath : savePath,
-            sequential ?? Settings.SequentialByDefault);
+            sequential ?? Settings.SequentialByDefault,
+            sourceTorrentFilePath);
 
-        if (Settings.PerTorrentLimits.TryGetValue(metadata.InfoHashHex, out var savedLimit))
-        {
-            session.DownloadLimitKBps = savedLimit.DownloadLimitKBps;
-            session.UploadLimitKBps = savedLimit.UploadLimitKBps;
-        }
-
-        if (_sessions.TryAdd(metadata.InfoHashHex, session))
-        {
-            Audit.Info(AuditCategory.Engine, $"トレント追加: {metadata.Name} ({metadata.InfoHashHex[..8]}...)");
-            if (autoStart) session.Start();
-        }
+        AttachSessionCommon(session, metadata.InfoHashHex, $"トレント追加: {metadata.Name} ({metadata.InfoHashHex[..8]}...)", autoStart);
         return session;
     }
 
+    /// <summary>Magnet リンクからトレントを追加する。</summary>
     public TorrentSession AddMagnet(MagnetLink magnet, string? savePath = null, bool? sequential = null, bool autoStart = true)
     {
         if (_sessions.TryGetValue(magnet.InfoHashHex, out var existing))
@@ -158,36 +186,237 @@ public sealed class TorrentEngine : IDisposable
             string.IsNullOrWhiteSpace(savePath) ? Settings.SavePath : savePath,
             sequential ?? Settings.SequentialByDefault);
 
-        if (Settings.PerTorrentLimits.TryGetValue(magnet.InfoHashHex, out var savedLimit))
+        AttachSessionCommon(session, magnet.InfoHashHex, $"Magnet 追加: {magnet.DisplayName} ({magnet.InfoHashHex[..8]}...)", autoStart);
+        return session;
+    }
+
+    private void AttachSessionCommon(TorrentSession session, string infoHashHex, string logMsg, bool autoStart)
+    {
+        if (Settings.PerTorrentLimits.TryGetValue(infoHashHex, out var savedLimit))
         {
             session.DownloadLimitKBps = savedLimit.DownloadLimitKBps;
             session.UploadLimitKBps = savedLimit.UploadLimitKBps;
         }
 
-        if (_sessions.TryAdd(magnet.InfoHashHex, session))
+        session.OnCompletedToSeeding = HandleSessionCompletedAsync;
+
+        lock (_queueLock)
         {
-            Audit.Info(AuditCategory.Engine, $"Magnet 追加: {magnet.DisplayName} ({magnet.InfoHashHex[..8]}...)");
-            if (autoStart) session.Start();
+            int nextOrder = _sessions.IsEmpty ? 1 : _sessions.Values.Max(s => s.QueueOrder) + 1;
+            session.QueueOrder = nextOrder;
         }
-        return session;
+
+        if (_sessions.TryAdd(infoHashHex, session))
+        {
+            Audit.Info(AuditCategory.Engine, logMsg);
+            if (autoStart)
+            {
+                if (Settings.SequentialQueueEnabled)
+                    _ = EvaluateQueueAsync();
+                else
+                    session.Start();
+            }
+        }
+    }
+
+    /// <summary>
+    /// ダウンロード完了（シード開始）時の後処理。
+    /// オプションに応じてリスト自動削除・元 .torrent ファイル削除を行い、次のキューを開始する。
+    /// </summary>
+    public async Task HandleSessionCompletedAsync(TorrentSession session)
+    {
+        if (Settings.RemoveOnSeedStart)
+        {
+            var torrentFile = session.SourceTorrentFilePath;
+            await RemoveTorrentAsync(session.InfoHashHex).ConfigureAwait(false);
+            Audit.Info(AuditCategory.Engine, $"シード開始によりリストから自動削除しました: {session.Name}");
+
+            if (Settings.DeleteTorrentFileOnSeedRemove &&
+                !string.IsNullOrWhiteSpace(torrentFile) &&
+                torrentFile.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(torrentFile))
+            {
+                try
+                {
+                    File.Delete(torrentFile);
+                    Audit.Info(AuditCategory.Storage, $"元の .torrent ファイルを削除しました: {torrentFile}");
+                }
+                catch (Exception ex)
+                {
+                    Audit.Warn(AuditCategory.Storage, $".torrent ファイル削除に失敗しました ({torrentFile}): {ex.Message}");
+                }
+            }
+        }
+
+        await EvaluateQueueAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 選択された 1 件または複数件のトレントの順次ダウンロード順を変更し、キューを再評価する。
+    /// </summary>
+    public void MoveQueueOrder(IEnumerable<string> infoHashHexes, QueueMoveDirection direction)
+    {
+        var targetSet = new HashSet<string>(infoHashHexes, StringComparer.OrdinalIgnoreCase);
+        if (targetSet.Count == 0) return;
+
+        lock (_queueLock)
+        {
+            var ordered = _sessions.Values.OrderBy(s => s.QueueOrder).ToList();
+            if (ordered.Count <= 1) return;
+
+            switch (direction)
+            {
+                case QueueMoveDirection.Top:
+                {
+                    var selected = ordered.Where(s => targetSet.Contains(s.InfoHashHex)).ToList();
+                    var rest = ordered.Where(s => !targetSet.Contains(s.InfoHashHex)).ToList();
+                    ordered = selected.Concat(rest).ToList();
+                    break;
+                }
+                case QueueMoveDirection.Bottom:
+                {
+                    var selected = ordered.Where(s => targetSet.Contains(s.InfoHashHex)).ToList();
+                    var rest = ordered.Where(s => !targetSet.Contains(s.InfoHashHex)).ToList();
+                    ordered = rest.Concat(selected).ToList();
+                    break;
+                }
+                case QueueMoveDirection.Up:
+                {
+                    for (int i = 1; i < ordered.Count; i++)
+                    {
+                        if (targetSet.Contains(ordered[i].InfoHashHex) && !targetSet.Contains(ordered[i - 1].InfoHashHex))
+                            (ordered[i - 1], ordered[i]) = (ordered[i], ordered[i - 1]);
+                    }
+                    break;
+                }
+                case QueueMoveDirection.Down:
+                {
+                    for (int i = ordered.Count - 2; i >= 0; i--)
+                    {
+                        if (targetSet.Contains(ordered[i].InfoHashHex) && !targetSet.Contains(ordered[i + 1].InfoHashHex))
+                            (ordered[i], ordered[i + 1]) = (ordered[i + 1], ordered[i]);
+                    }
+                    break;
+                }
+            }
+
+            for (int i = 0; i < ordered.Count; i++)
+                ordered[i].QueueOrder = i + 1;
+        }
+
+        _ = EvaluateQueueAsync();
+    }
+
+    /// <summary>
+    /// 順次ダウンロードキューを評価し、上位 MaxActiveDownloads 件を開始、残りを順番待ち（Queued）にする。
+    /// </summary>
+    public async Task EvaluateQueueAsync()
+    {
+        if (!Settings.SequentialQueueEnabled || NetworkGuard.IsKillSwitchTripped)
+            return;
+
+        int maxSlots = Math.Max(1, Settings.MaxActiveDownloads);
+        List<TorrentSession> incomplete;
+        lock (_queueLock)
+        {
+            incomplete = _sessions.Values
+                .Where(s => s.IsIncomplete && !s.IsUserPaused && s.State != TorrentState.Error)
+                .OrderBy(s => s.QueueOrder)
+                .ToList();
+        }
+
+        for (int i = 0; i < incomplete.Count; i++)
+        {
+            var s = incomplete[i];
+            if (i < maxSlots)
+            {
+                if (s.State is TorrentState.Queued or TorrentState.Paused)
+                    s.Start();
+            }
+            else
+            {
+                if (s.State is TorrentState.Downloading or TorrentState.FetchingMetadata or TorrentState.Checking)
+                    await s.SetQueuedAsync().ConfigureAwait(false);
+                else if (s.State == TorrentState.Paused && !s.IsUserPaused)
+                    await s.SetQueuedAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 一定時間ダウンロードが進行していない停滞トレントを検知し、キュー最後尾へ後回しにする。
+    /// </summary>
+    public async Task EvaluateStalledAndQueueAsync(DateTime? nowUtc = null)
+    {
+        if (_disposed || !Settings.SequentialQueueEnabled || NetworkGuard.IsKillSwitchTripped)
+            return;
+
+        if (Settings.StallDemoteEnabled)
+        {
+            var now = nowUtc ?? DateTime.UtcNow;
+            int timeoutSec = Math.Clamp(Settings.StallDemoteTimeoutSeconds, 30, 3600);
+
+            List<TorrentSession> activeDownloading;
+            bool hasWaitingQueued;
+            lock (_queueLock)
+            {
+                var all = _sessions.Values.OrderBy(s => s.QueueOrder).ToList();
+                hasWaitingQueued = all.Any(s => s.State == TorrentState.Queued);
+                activeDownloading = all
+                    .Where(s => s.State is TorrentState.Downloading or TorrentState.FetchingMetadata)
+                    .ToList();
+            }
+
+            if (hasWaitingQueued)
+            {
+                foreach (var s in activeDownloading)
+                {
+                    double stalledSec = (now - s.LastProgressUtc).TotalSeconds;
+                    if (stalledSec >= timeoutSec)
+                    {
+                        Audit.Warn(AuditCategory.Engine,
+                            $"ダウンロード停滞（{(int)stalledSec}秒間進行なし）のためキュー最後尾へ後回しにしました: {s.Name}");
+                        await s.SetQueuedAsync().ConfigureAwait(false);
+                        MoveQueueOrder(new[] { s.InfoHashHex }, QueueMoveDirection.Bottom);
+                    }
+                }
+            }
+        }
+
+        await EvaluateQueueAsync().ConfigureAwait(false);
     }
 
     public TorrentSession? GetSession(string infoHashHex) =>
         _sessions.TryGetValue(infoHashHex, out var s) ? s : null;
 
+    /// <summary>指定 InfoHash のトレントを停止・解放してリストから削除する。</summary>
     public async Task RemoveTorrentAsync(string infoHashHex)
     {
         if (_sessions.TryRemove(infoHashHex, out var session))
         {
             await session.PauseAsync().ConfigureAwait(false);
             session.Dispose();
+            RenumberQueueLocked();
             Audit.Info(AuditCategory.Engine, $"トレント削除: {session.Name}");
+            await EvaluateQueueAsync().ConfigureAwait(false);
         }
     }
 
+    private void RenumberQueueLocked()
+    {
+        lock (_queueLock)
+        {
+            var ordered = _sessions.Values.OrderBy(s => s.QueueOrder).ToList();
+            for (int i = 0; i < ordered.Count; i++)
+                ordered[i].QueueOrder = i + 1;
+        }
+    }
+
+    /// <summary>全トレントのスナップショットをキュー順（QueueOrder 昇順）で返す。</summary>
     public List<TorrentSnapshot> GetAllSnapshots(string? detailedInfoHash = null)
     {
         return _sessions.Values
+            .OrderBy(s => s.QueueOrder)
             .Select(s => s.GetSnapshot(includeDetails: string.Equals(s.InfoHashHex, detailedInfoHash, StringComparison.OrdinalIgnoreCase)))
             .ToList();
     }
@@ -206,6 +435,7 @@ public sealed class TorrentEngine : IDisposable
             StartListener();
             if (Settings.EnableDht)
                 Dht.Start(Settings.ListenPort, Settings.DhtBootstrapNodes);
+            _ = EvaluateQueueAsync();
         }
     }
 
@@ -341,6 +571,7 @@ public sealed class TorrentEngine : IDisposable
         return id;
     }
 
+    /// <summary>全セッションを安全に一時停止し、RAM ディスクキャッシュを完全にフラッシュする。</summary>
     public async Task ShutdownAsync()
     {
         StopListener();
@@ -354,6 +585,7 @@ public sealed class TorrentEngine : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _queueWatchdog.Dispose();
         NetworkGuard.KillSwitchStateChanged -= OnKillSwitchStateChanged;
         StopListener();
         Dht.Dispose();

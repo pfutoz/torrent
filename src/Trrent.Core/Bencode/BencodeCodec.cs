@@ -4,6 +4,11 @@ using System.Text;
 
 namespace Trrent.Core.Bencode;
 
+/// <summary>
+/// BitTorrent 仕様（BEP 3）の Bencode 値の基底クラス。
+/// デコード元のバイト配列上の開始位置（RawOffset）と長さ（RawLength）を保持し、
+/// .torrent の info 辞書から再エンコード誤差なしで厳密な SHA-1 InfoHash を算出できるようにする。
+/// </summary>
 public abstract class BValue
 {
     public int RawOffset { get; internal set; } = -1;

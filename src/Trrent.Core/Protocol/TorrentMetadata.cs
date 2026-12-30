@@ -21,6 +21,10 @@ public sealed class TorrentFileEntry
     public FilePriority Priority { get; set; } = FilePriority.Normal;
 }
 
+/// <summary>
+/// .torrent ファイル（BEP 3）のメタデータ解析および生成を行うモデル。
+/// 単一ファイル・マルチファイル構成の両方に対応し、ファイル単位優先度と厳密な InfoHash を管理する。
+/// </summary>
 public sealed class TorrentMetadata
 {
     public byte[] InfoHash { get; init; } = Array.Empty<byte>();

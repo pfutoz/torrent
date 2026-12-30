@@ -23,6 +23,11 @@ public sealed record PeerSnapshot(
     double ProgressPercent,
     int InFlightRequests);
 
+/// <summary>
+/// 単一ピアとの TCP 通信を管理するクラス。
+/// MSE/PE 暗号化ハンドシェイク、BEP 3 コアメッセージ、BEP 6 Fast、BEP 9 (ut_metadata)、BEP 10 拡張、
+/// BEP 11 (ut_pex)、匿名モード、ArrayPool による低アロケーション受信ループをすべて自前実装している。
+/// </summary>
 public sealed class PeerConnection : IDisposable
 {
     private const byte MsgChoke = 0;

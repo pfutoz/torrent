@@ -3,6 +3,9 @@ using Trrent.Core.Engine;
 
 namespace Trrent.App;
 
+/// <summary>
+/// バイトサイズ・通信速度・残り時間・トレント状態などを日本語 UI 向けに整形するヘルパー。
+/// </summary>
 public static class FormatHelper
 {
     public static string FormatBytes(long bytes)
@@ -37,6 +40,7 @@ public static class FormatHelper
     {
         TorrentState.FetchingMetadata => "メタデータ取得中",
         TorrentState.Checking => "ハッシュ検証中",
+        TorrentState.Queued => "順番待ち",
         TorrentState.Downloading => "ダウンロード中",
         TorrentState.Seeding => "シード中",
         TorrentState.Paused => "一時停止",

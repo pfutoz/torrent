@@ -47,6 +47,9 @@ public sealed class TokenBucket
     }
 }
 
+/// <summary>
+/// グローバル（トータル）・トレント個別・7曜日×24時間スケジューラを統合したトークンバケット方式の帯域制御クラス。
+/// </summary>
 public sealed class BandwidthController
 {
     private readonly TokenBucket _globalDownload = new();

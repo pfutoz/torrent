@@ -12,8 +12,10 @@ public sealed record MseHandshakeResult(
     byte[]? MatchedInfoHash);
 
 /// <summary>
-/// Full BitTorrent Message Stream Encryption (MSE / PE) implementation:
-/// 768-bit Diffie-Hellman key exchange + SHA-1 key derivation + RC4 stream encryption.
+/// BitTorrent Message Stream Encryption (MSE / PE) の完全自前実装。
+/// 768-bit Diffie-Hellman 鍵交換（BigInteger.ModPow）＋ SHA-1 鍵導出（req1/req2/req3, keyA/keyB）＋
+/// RC4 ストリーム暗号化を双方向（アウトバウンド／インバウンド）で透過的にラップする。
+/// EncryptionMode.Forced の場合は平文ピアをハンドシェイク段階で即時拒否する。
 /// </summary>
 public sealed class MseStream : Stream
 {

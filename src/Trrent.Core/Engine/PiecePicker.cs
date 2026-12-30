@@ -6,8 +6,8 @@ namespace Trrent.Core.Engine;
 public sealed record BlockRequest(int PieceIndex, int Offset, int Length);
 
 /// <summary>
-/// Manages piece availability, Rarest-First / Sequential / End-Game selection,
-/// per-file priorities, and in-progress block assembly.
+/// ピース希少度（Rarest-First）・シーケンシャル取得・End-Game モード・ファイル優先度（Skip/Low/Normal/High）
+/// および 16KB ブロック単位の受信組み立てと SHA-1 ハッシュ検証を司るピースピッカー。
 /// </summary>
 public sealed class PiecePicker
 {
