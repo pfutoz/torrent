@@ -18,6 +18,12 @@ public enum ScheduleSlotMode
     Paused = 2
 }
 
+public sealed class PerTorrentLimitConfig
+{
+    public int DownloadLimitKBps { get; set; }
+    public int UploadLimitKBps { get; set; }
+}
+
 public sealed class DhtSettings
 {
     public bool AggressiveLookups { get; set; } = true;
@@ -73,6 +79,7 @@ public sealed class AppSettings
     public bool UseAltSpeeds { get; set; } = false;
     public bool ScheduleEnabled { get; set; } = false;
     public int[][] ScheduleGrid { get; set; } = CreateDefaultScheduleGrid();
+    public Dictionary<string, PerTorrentLimitConfig> PerTorrentLimits { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     // Security & Privacy
     public string BoundInterfaceId { get; set; } = string.Empty;
@@ -146,6 +153,9 @@ public static class SettingsStore
                 settings.ScheduleGrid = AppSettings.CreateDefaultScheduleGrid();
             settings.Dht ??= new DhtSettings();
             settings.DhtBootstrapNodes ??= new List<string>();
+            settings.PerTorrentLimits = settings.PerTorrentLimits is null
+                ? new Dictionary<string, PerTorrentLimitConfig>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, PerTorrentLimitConfig>(settings.PerTorrentLimits, StringComparer.OrdinalIgnoreCase);
             return settings;
         }
         catch

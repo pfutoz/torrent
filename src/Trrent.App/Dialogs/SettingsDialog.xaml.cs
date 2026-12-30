@@ -212,10 +212,31 @@ public partial class SettingsDialog : Window
         _editing.PreallocateFiles = PreallocateCheck.IsChecked == true;
         _editing.SequentialByDefault = SequentialDefaultCheck.IsChecked == true;
 
-        _editing.GlobalDownloadLimitKBps = ParseInt(GlobalDlBox.Text, _editing.GlobalDownloadLimitKBps, 0, 1_000_000);
-        _editing.GlobalUploadLimitKBps = ParseInt(GlobalUlBox.Text, _editing.GlobalUploadLimitKBps, 0, 1_000_000);
-        _editing.AltDownloadLimitKBps = ParseInt(AltDlBox.Text, _editing.AltDownloadLimitKBps, 1, 1_000_000);
-        _editing.AltUploadLimitKBps = ParseInt(AltUlBox.Text, _editing.AltUploadLimitKBps, 1, 1_000_000);
+        if (!TryParseInt(GlobalDlBox.Text, 0, 1_000_000, out int globalDl))
+        {
+            System.Windows.MessageBox.Show("通常 DL 上限 (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!TryParseInt(GlobalUlBox.Text, 0, 1_000_000, out int globalUl))
+        {
+            System.Windows.MessageBox.Show("通常 UL 上限 (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!TryParseInt(AltDlBox.Text, 0, 1_000_000, out int altDl))
+        {
+            System.Windows.MessageBox.Show("低速モード DL (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!TryParseInt(AltUlBox.Text, 0, 1_000_000, out int altUl))
+        {
+            System.Windows.MessageBox.Show("低速モード UL (KB/s) は 0 以上の整数で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _editing.GlobalDownloadLimitKBps = globalDl;
+        _editing.GlobalUploadLimitKBps = globalUl;
+        _editing.AltDownloadLimitKBps = altDl;
+        _editing.AltUploadLimitKBps = altUl;
         _editing.ScheduleEnabled = ScheduleEnabledCheck.IsChecked == true;
 
         if (NicCombo.SelectedItem is NicOption nic)
@@ -257,7 +278,26 @@ public partial class SettingsDialog : Window
     }
 
     private static int ParseInt(string text, int fallback, int min, int max) =>
-        int.TryParse(text.Trim(), out int v) ? Math.Clamp(v, min, max) : fallback;
+        TryParseInt(text, min, max, out int v) ? v : fallback;
+
+    private static bool TryParseInt(string text, int min, int max, out int result)
+    {
+        var sb = new System.Text.StringBuilder(text.Length);
+        foreach (char c in text.Trim())
+        {
+            if (c >= '０' && c <= '９') sb.Append((char)(c - '０' + '0'));
+            else if (c is ',' or ' ' or '　') continue;
+            else sb.Append(c);
+        }
+
+        if (int.TryParse(sb.ToString(), out int v))
+        {
+            result = Math.Clamp(v, min, max);
+            return true;
+        }
+        result = 0;
+        return false;
+    }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {

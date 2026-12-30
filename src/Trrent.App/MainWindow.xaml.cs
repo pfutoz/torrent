@@ -60,6 +60,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<AuditEntry> _auditEntries = new();
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private string? _selectedInfoHash;
+    private string? _lastInspectorInfoHash;
     private bool _forceExit;
     private bool _updatingSelectionUi;
 
@@ -212,10 +213,13 @@ public partial class MainWindow : Window
     {
         if (snap is null)
         {
+            _lastInspectorInfoHash = null;
             InfoHashText.Text = "InfoHash: トレントを選択してください";
             SavePathInfoText.Text = "保存先: -";
             TransferInfoText.Text = "転送量: -";
             PiecesInfoText.Text = "ピース: -";
+            SelectedDlLimitBox.Text = string.Empty;
+            SelectedUlLimitBox.Text = string.Empty;
             PieceMapCanvas.Children.Clear();
             FilesDetailGrid.ItemsSource = null;
             PeersDetailGrid.ItemsSource = null;
@@ -228,10 +232,14 @@ public partial class MainWindow : Window
         TransferInfoText.Text = $"ダウンロード済: {FormatHelper.FormatBytes(snap.TotalDownloaded)}   アップロード済: {FormatHelper.FormatBytes(snap.TotalUploaded)}   共有比: {snap.Ratio:0.00}";
         PiecesInfoText.Text = $"ピース: {snap.HavePieces} / {snap.PieceCount} ({snap.ProgressPercent:0.0}%)";
         SelectedSequentialCheck.IsChecked = snap.SequentialDownload;
-        if (!SelectedDlLimitBox.IsFocused)
+
+        // Only populate limit inputs when selection changes so 500ms refresh never overwrites user edits
+        if (!string.Equals(_lastInspectorInfoHash, snap.InfoHashHex, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastInspectorInfoHash = snap.InfoHashHex;
             SelectedDlLimitBox.Text = snap.DownloadLimitKBps.ToString();
-        if (!SelectedUlLimitBox.IsFocused)
             SelectedUlLimitBox.Text = snap.UploadLimitKBps.ToString();
+        }
 
         DrawPieceMap(snap.PieceMap);
 
@@ -360,6 +368,14 @@ public partial class MainWindow : Window
         try
         {
             var meta = TorrentMetadata.FromFile(path);
+            if (_engine.ContainsTorrent(meta.InfoHashHex))
+            {
+                _selectedInfoHash = meta.InfoHashHex;
+                _engine.Audit.Info(AuditCategory.Engine, $"既に登録・通信中のため追加をスキップしました: {meta.Name}");
+                RefreshUi();
+                return;
+            }
+
             if (_engine.Settings.ShowAddTorrentDialog)
             {
                 var addDlg = new AddTorrentDialog(meta, _engine.Settings.SavePath, _engine.Settings.SequentialByDefault)
@@ -373,6 +389,7 @@ public partial class MainWindow : Window
             {
                 _engine.AddTorrent(meta);
             }
+            _selectedInfoHash = meta.InfoHashHex;
             RefreshUi();
         }
         catch (Exception ex)
@@ -398,7 +415,15 @@ public partial class MainWindow : Window
         };
         if (addDlg.ShowDialog() == true && addDlg.ParsedMagnet is not null)
         {
+            if (_engine.ContainsTorrent(addDlg.ParsedMagnet.InfoHashHex))
+            {
+                _selectedInfoHash = addDlg.ParsedMagnet.InfoHashHex;
+                _engine.Audit.Info(AuditCategory.Engine, $"既に登録・通信中のため追加をスキップしました: {addDlg.ParsedMagnet.DisplayName}");
+                RefreshUi();
+                return;
+            }
             _engine.AddMagnet(addDlg.ParsedMagnet, addDlg.SelectedSavePath, addDlg.SequentialDownload, addDlg.AutoStart);
+            _selectedInfoHash = addDlg.ParsedMagnet.InfoHashHex;
             RefreshUi();
         }
     }
@@ -499,10 +524,42 @@ public partial class MainWindow : Window
     {
         var s = GetSelectedSession();
         if (s is null) return;
-        if (int.TryParse(SelectedDlLimitBox.Text.Trim(), out int dl) && dl >= 0)
-            s.DownloadLimitKBps = dl;
-        if (int.TryParse(SelectedUlLimitBox.Text.Trim(), out int ul) && ul >= 0)
-            s.UploadLimitKBps = ul;
+
+        if (!TryParseNonNegativeInt(SelectedDlLimitBox.Text, out int dl) ||
+            !TryParseNonNegativeInt(SelectedUlLimitBox.Text, out int ul))
+        {
+            System.Windows.MessageBox.Show("DL/UL 上限は 0 以上の整数 (KB/s) で入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _engine.SetPerTorrentLimits(s.InfoHashHex, dl, ul, saveToDisk: true);
+        SelectedDlLimitBox.Text = dl.ToString();
+        SelectedUlLimitBox.Text = ul.ToString();
+        RefreshUi();
+    }
+
+    private static bool TryParseNonNegativeInt(string raw, out int value)
+    {
+        var normalized = NormalizeDigits(raw);
+        if (int.TryParse(normalized, out int v) && v >= 0)
+        {
+            value = Math.Min(v, 1_000_000);
+            return true;
+        }
+        value = 0;
+        return false;
+    }
+
+    private static string NormalizeDigits(string input)
+    {
+        var sb = new System.Text.StringBuilder(input.Length);
+        foreach (char c in input.Trim())
+        {
+            if (c >= '０' && c <= '９') sb.Append((char)(c - '０' + '0'));
+            else if (c is ',' or ' ' or '　') continue;
+            else sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     private void CopyMagnet_Click(object sender, RoutedEventArgs e)
@@ -538,6 +595,25 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    public void ReceiveExternalArguments(string[] args)
+    {
+        RestoreFromTray();
+        if (Topmost)
+        {
+            Activate();
+        }
+        else
+        {
+            Topmost = true;
+            Activate();
+            Topmost = false;
+        }
+
+        var targets = args.Where(a => !string.Equals(a, SingleInstanceManager.ActivateCommand, StringComparison.Ordinal)).ToArray();
+        if (targets.Length > 0)
+            HandleCommandLineTargets(targets);
+    }
+
     public void HandleCommandLineTargets(IEnumerable<string> args)
     {
         foreach (var arg in args)
@@ -548,7 +624,16 @@ public partial class MainWindow : Window
             {
                 if (MagnetLink.TryParse(arg, out var mag) && mag is not null)
                 {
-                    _engine.AddMagnet(mag);
+                    if (_engine.ContainsTorrent(mag.InfoHashHex))
+                    {
+                        _selectedInfoHash = mag.InfoHashHex;
+                        _engine.Audit.Info(AuditCategory.Engine, $"既に登録・通信中のため追加をスキップしました: {mag.DisplayName}");
+                    }
+                    else
+                    {
+                        _engine.AddMagnet(mag);
+                        _selectedInfoHash = mag.InfoHashHex;
+                    }
                     RefreshUi();
                 }
             }

@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>Trrent</AssemblyName>
     <ApplicationIcon>Assets\trrent.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Trrent</Product>
     <Description>100% Self-Made Secure Native BitTorrent Client</Description>
   </PropertyGroup>

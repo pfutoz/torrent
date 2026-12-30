@@ -10,6 +10,7 @@ publish/
 
 # Installer build outputs (keep source, ignore heavy binaries in git; attach to GitHub Releases)
 installer/output/
+installer/stage/
 installer/Trrent.Setup/Payload/
 
 # OS / Editor

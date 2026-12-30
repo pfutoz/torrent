@@ -230,4 +230,76 @@ public class CoreUnitTests
         Assert.Equal(500, bw.GetEffectiveGlobalDownloadLimitKBps(sampleTime));
         Assert.True(bw.IsPausedBySchedule(sampleTime.AddHours(1)));
     }
+
+    [Fact]
+    public void SettingsStore_Persists_Global_Alt_And_PerTorrent_Limits()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), "trrent_cfg_test_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var settings = new AppSettings
+            {
+                GlobalDownloadLimitKBps = 2500,
+                GlobalUploadLimitKBps = 450,
+                AltDownloadLimitKBps = 300,
+                AltUploadLimitKBps = 0
+            };
+            settings.PerTorrentLimits["0123456789abcdef0123456789abcdef01234567"] = new PerTorrentLimitConfig
+            {
+                DownloadLimitKBps = 1200,
+                UploadLimitKBps = 200
+            };
+
+            SettingsStore.Save(settings, tempFile);
+            var reloaded = SettingsStore.Load(tempFile);
+
+            Assert.Equal(2500, reloaded.GlobalDownloadLimitKBps);
+            Assert.Equal(450, reloaded.GlobalUploadLimitKBps);
+            Assert.Equal(300, reloaded.AltDownloadLimitKBps);
+            Assert.Equal(0, reloaded.AltUploadLimitKBps);
+            Assert.True(reloaded.PerTorrentLimits.TryGetValue("0123456789ABCDEF0123456789ABCDEF01234567", out var per));
+            Assert.Equal(1200, per!.DownloadLimitKBps);
+            Assert.Equal(200, per.UploadLimitKBps);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void TorrentEngine_DuplicateAdd_DoesNotDuplicate_And_AppliesSavedPerTorrentLimits()
+    {
+        var hashHex = "fedcba9876543210fedcba9876543210fedcba98";
+        var settings = new AppSettings
+        {
+            ListenPort = 0,
+            EnableDht = false,
+            EnablePex = false
+        };
+        settings.PerTorrentLimits[hashHex] = new PerTorrentLimitConfig
+        {
+            DownloadLimitKBps = 777,
+            UploadLimitKBps = 111
+        };
+
+        using var engine = new TorrentEngine(settings);
+        Assert.True(MagnetLink.TryParse($"magnet:?xt=urn:btih:{hashHex}&dn=TestDup", out var mag));
+
+        Assert.False(engine.ContainsTorrent(hashHex));
+        var s1 = engine.AddMagnet(mag!, autoStart: false);
+        Assert.True(engine.ContainsTorrent(hashHex));
+        Assert.Equal(777, s1.DownloadLimitKBps);
+        Assert.Equal(111, s1.UploadLimitKBps);
+
+        var s2 = engine.AddMagnet(mag!, autoStart: false);
+        Assert.Same(s1, s2);
+        Assert.Single(engine.GetAllSnapshots());
+
+        engine.SetPerTorrentLimits(hashHex, 999, 222, saveToDisk: false);
+        Assert.Equal(999, s1.DownloadLimitKBps);
+        Assert.Equal(222, s1.UploadLimitKBps);
+        Assert.Equal(999, engine.Settings.PerTorrentLimits[hashHex].DownloadLimitKBps);
+        Assert.Equal(222, engine.Settings.PerTorrentLimits[hashHex].UploadLimitKBps);
+    }
 }

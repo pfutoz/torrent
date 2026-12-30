@@ -6,12 +6,23 @@ namespace Trrent.App;
 
 public partial class App : System.Windows.Application
 {
+    private SingleInstanceManager? _singleInstance;
     private TorrentEngine? _engine;
     private MainWindow? _mainWindow;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        _singleInstance = new SingleInstanceManager();
+        if (!_singleInstance.TryAcquirePrimary())
+        {
+            _singleInstance.SendArgsToPrimary(e.Args);
+            _singleInstance.Dispose();
+            _singleInstance = null;
+            Shutdown();
+            return;
+        }
 
         var settings = SettingsStore.Load();
         _engine = new TorrentEngine(settings);
@@ -20,6 +31,11 @@ public partial class App : System.Windows.Application
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         _mainWindow = new MainWindow(_engine, startMinimized);
         MainWindow = _mainWindow;
+
+        _singleInstance.ArgumentsReceived += args =>
+        {
+            Dispatcher.BeginInvoke(() => _mainWindow?.ReceiveExternalArguments(args));
+        };
 
         if (!startMinimized)
             _mainWindow.Show();
@@ -36,6 +52,8 @@ public partial class App : System.Windows.Application
             _engine.Dispose();
             _engine = null;
         }
+        _singleInstance?.Dispose();
+        _singleInstance = null;
         Shutdown();
     }
 }

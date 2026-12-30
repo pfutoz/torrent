@@ -89,7 +89,37 @@ public sealed class TorrentEngine : IDisposable
             SettingsStore.ApplyWindowsAutoStart(newSettings.AutoStartWithWindows);
         }
 
-        Audit.Info(AuditCategory.Engine, "設定を適用しました。");
+        Audit.Info(AuditCategory.Engine,
+            $"設定を適用しました (DL上限={newSettings.GlobalDownloadLimitKBps} KB/s, UL上限={newSettings.GlobalUploadLimitKBps} KB/s, 低速DL={newSettings.AltDownloadLimitKBps} KB/s, 低速UL={newSettings.AltUploadLimitKBps} KB/s)");
+    }
+
+    public bool ContainsTorrent(string infoHashHex) =>
+        _sessions.ContainsKey(infoHashHex);
+
+    public void SetPerTorrentLimits(string infoHashHex, int downloadLimitKBps, int uploadLimitKBps, bool saveToDisk = true)
+    {
+        downloadLimitKBps = Math.Max(0, downloadLimitKBps);
+        uploadLimitKBps = Math.Max(0, uploadLimitKBps);
+
+        if (_sessions.TryGetValue(infoHashHex, out var session))
+        {
+            session.DownloadLimitKBps = downloadLimitKBps;
+            session.UploadLimitKBps = uploadLimitKBps;
+        }
+
+        if (downloadLimitKBps == 0 && uploadLimitKBps == 0)
+            Settings.PerTorrentLimits.Remove(infoHashHex);
+        else
+            Settings.PerTorrentLimits[infoHashHex] = new PerTorrentLimitConfig
+            {
+                DownloadLimitKBps = downloadLimitKBps,
+                UploadLimitKBps = uploadLimitKBps
+            };
+
+        if (saveToDisk)
+            SettingsStore.Save(Settings);
+
+        Audit.Info(AuditCategory.Engine, $"個別帯域制限を保存しました ({infoHashHex[..Math.Min(8, infoHashHex.Length)]}...): DL={downloadLimitKBps} KB/s, UL={uploadLimitKBps} KB/s");
     }
 
     public TorrentSession AddTorrent(TorrentMetadata metadata, string? savePath = null, bool? sequential = null, bool autoStart = true)
@@ -102,6 +132,12 @@ public sealed class TorrentEngine : IDisposable
             metadata,
             string.IsNullOrWhiteSpace(savePath) ? Settings.SavePath : savePath,
             sequential ?? Settings.SequentialByDefault);
+
+        if (Settings.PerTorrentLimits.TryGetValue(metadata.InfoHashHex, out var savedLimit))
+        {
+            session.DownloadLimitKBps = savedLimit.DownloadLimitKBps;
+            session.UploadLimitKBps = savedLimit.UploadLimitKBps;
+        }
 
         if (_sessions.TryAdd(metadata.InfoHashHex, session))
         {
@@ -121,6 +157,12 @@ public sealed class TorrentEngine : IDisposable
             magnet,
             string.IsNullOrWhiteSpace(savePath) ? Settings.SavePath : savePath,
             sequential ?? Settings.SequentialByDefault);
+
+        if (Settings.PerTorrentLimits.TryGetValue(magnet.InfoHashHex, out var savedLimit))
+        {
+            session.DownloadLimitKBps = savedLimit.DownloadLimitKBps;
+            session.UploadLimitKBps = savedLimit.UploadLimitKBps;
+        }
 
         if (_sessions.TryAdd(magnet.InfoHashHex, session))
         {
