@@ -115,6 +115,7 @@ public partial class MainWindow : Window
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("ウィンドウを表示", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
+        menu.Items.Add("ヘルプを開く", null, (_, _) => Dispatcher.Invoke(OpenHelp));
         menu.Items.Add("すべて一時停止", null, async (_, _) =>
         {
             foreach (var snap in _engine.GetAllSnapshots())
@@ -580,6 +581,78 @@ public partial class MainWindow : Window
 
     private void ForceReannounce_Click(object sender, RoutedEventArgs e) =>
         GetSelectedSession()?.ForceReannounce();
+
+    private void OpenHelp_Click(object sender, RoutedEventArgs e) => OpenHelp();
+
+    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.F1)
+        {
+            OpenHelp();
+            e.Handled = true;
+        }
+    }
+
+    private void OpenHelp()
+    {
+        var helpPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "help.html");
+        if (!File.Exists(helpPath))
+        {
+            System.Windows.MessageBox.Show($"ヘルプファイルが見つかりません:\n{helpPath}", "ヘルプ", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(helpPath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show($"ヘルプを開けませんでした:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private string? GetSelectedFileFullPath()
+    {
+        var s = GetSelectedSession();
+        if (s is null || s.Metadata is null || FilesDetailGrid.SelectedItem is not FileDetailRow row)
+            return null;
+
+        var rootDir = s.Metadata.IsMultiFile ? System.IO.Path.Combine(s.SavePath, s.Metadata.Name) : s.SavePath;
+        return System.IO.Path.Combine(rootDir, row.RelativePath);
+    }
+
+    private void OpenSelectedFile_Click(object sender, RoutedEventArgs e)
+    {
+        var full = GetSelectedFileFullPath();
+        if (string.IsNullOrWhiteSpace(full) || !File.Exists(full))
+        {
+            System.Windows.MessageBox.Show("ファイルがまだディスク上に存在しません。", "情報", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
+    }
+
+    private void RevealSelectedFile_Click(object sender, RoutedEventArgs e)
+    {
+        var full = GetSelectedFileFullPath();
+        if (string.IsNullOrWhiteSpace(full)) return;
+        if (File.Exists(full))
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{full}\"") { UseShellExecute = true });
+        else
+        {
+            var dir = System.IO.Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+    }
+
+    private void CopySelectedFilePath_Click(object sender, RoutedEventArgs e)
+    {
+        var full = GetSelectedFileFullPath();
+        if (!string.IsNullOrWhiteSpace(full))
+            System.Windows.Clipboard.SetText(full);
+    }
 
     private void ClearAuditLog_Click(object sender, RoutedEventArgs e)
     {

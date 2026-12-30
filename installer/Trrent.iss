@@ -1,5 +1,5 @@
 #define MyAppName "Trrent"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "pfutoz"
 #define MyAppURL "https://github.com/pfutoz/trrent"
 #define MyAppExeName "Trrent.exe"

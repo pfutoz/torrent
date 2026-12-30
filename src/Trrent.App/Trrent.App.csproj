@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>Trrent</AssemblyName>
     <ApplicationIcon>Assets\trrent.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>Trrent</Product>
     <Description>100% Self-Made Secure Native BitTorrent Client</Description>
   </PropertyGroup>
@@ -17,6 +17,9 @@
   <ItemGroup>
     <Resource Include="Assets\trrent.ico" />
     <None Include="Assets\trrent.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Assets\help.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

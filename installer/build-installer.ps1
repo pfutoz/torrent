@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $appProj = Join-Path $root 'src\Trrent.App\Trrent.App.csproj'
@@ -15,7 +15,7 @@ $isccCandidates = @(
 )
 $iscc = $isccCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $iscc) {
-    throw "Inno Setup 6 (ISCC.exe) が見つかりません。'winget install JRSoftware.InnoSetup' でインストールしてください。"
+    throw "Inno Setup 6 (ISCC.exe) not found. Install via: winget install JRSoftware.InnoSetup"
 }
 
 Write-Host '=== 1. Publishing Trrent.App (win-x64, single-file, framework-dependent) ===' -ForegroundColor Cyan

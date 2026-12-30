@@ -5,6 +5,7 @@
         Icon="pack://application:,,,/Assets/trrent.ico"
         Width="1220" Height="780" MinWidth="900" MinHeight="600"
         AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver"
+        KeyDown="Window_KeyDown"
         Closing="Window_Closing">
     <Grid>
         <Grid.RowDefinitions>
@@ -31,7 +32,8 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <Button x:Name="SpeedModeButton" Content="⚡ 帯域: 通常" Click="ToggleSpeedMode_Click"/>
+                    <Button x:Name="SpeedModeButton" Content="⚡ 帯域: 通常" Margin="0,0,6,0" Click="ToggleSpeedMode_Click"/>
+                    <Button Content="❓ ヘルプ" ToolTip="ユーザーマニュアルを開く (F1)" Click="OpenHelp_Click"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -119,6 +121,14 @@
             <!-- Tab 2: Files -->
             <TabItem Header="ファイル">
                 <DataGrid x:Name="FilesDetailGrid" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="📄 ファイルを開く" Click="OpenSelectedFile_Click"/>
+                            <MenuItem Header="📂 エクスプローラーで表示" Click="RevealSelectedFile_Click"/>
+                            <Separator/>
+                            <MenuItem Header="📋 フルパスをコピー" Click="CopySelectedFilePath_Click"/>
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="ファイル" Binding="{Binding RelativePath}" Width="*" IsReadOnly="True"/>
                         <DataGridTextColumn Header="サイズ" Binding="{Binding SizeText}" Width="100" IsReadOnly="True"/>
