@@ -89,11 +89,18 @@ public partial class MainWindow : Window
         System.Drawing.Icon appIcon = SystemIcons.Shield;
         try
         {
-            var icoPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "trrent.ico");
-            if (File.Exists(icoPath))
-                appIcon = new System.Drawing.Icon(icoPath);
-            else if (Environment.ProcessPath is { } exe && File.Exists(exe))
-                appIcon = System.Drawing.Icon.ExtractAssociatedIcon(exe) ?? SystemIcons.Shield;
+            var res = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/trrent.ico"));
+            if (res is not null)
+            {
+                using var s = res.Stream;
+                appIcon = new System.Drawing.Icon(s);
+            }
+            else
+            {
+                var icoPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "trrent.ico");
+                if (File.Exists(icoPath))
+                    appIcon = new System.Drawing.Icon(icoPath);
+            }
         }
         catch { }
 

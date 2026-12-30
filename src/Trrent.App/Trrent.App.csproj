@@ -16,9 +16,9 @@
 
   <ItemGroup>
     <Resource Include="Assets\trrent.ico" />
-    <Content Include="Assets\trrent.ico">
+    <None Include="Assets\trrent.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
+    </None>
   </ItemGroup>
 
   <ItemGroup>
