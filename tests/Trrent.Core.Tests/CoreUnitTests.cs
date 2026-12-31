@@ -400,4 +400,97 @@ public class CoreUnitTests
         Assert.False(Trrent.Core.Update.AutoUpdater.IsTrustedGitHubUrl("http://github.com/pfutoz/trrent/TrrentSetup.exe"));
         Assert.False(Trrent.Core.Update.AutoUpdater.IsTrustedGitHubUrl("https://evil.example.com/TrrentSetup.exe"));
     }
+
+    [Fact]
+    public async Task TorrentEngine_PersistsAndResumesActiveSessions_AcrossRestart()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "trrent_resume_" + Guid.NewGuid().ToString("N"));
+        var saveDir = Path.Combine(tempDir, "downloads");
+        var statePath = Path.Combine(tempDir, "sessions.json");
+        Directory.CreateDirectory(saveDir);
+
+        try
+        {
+            var srcDir = Path.Combine(tempDir, "src_multi");
+            Directory.CreateDirectory(srcDir);
+            await File.WriteAllBytesAsync(Path.Combine(srcDir, "part1.bin"), RandomNumberGenerator.GetBytes(20_000));
+            await File.WriteAllBytesAsync(Path.Combine(srcDir, "part2.bin"), RandomNumberGenerator.GetBytes(20_000));
+            var activeMeta = TorrentMetadata.FromBytes(TorrentMetadata.CreateTorrentBytes(srcDir, pieceLength: 16384));
+
+            var pausedFile = Path.Combine(tempDir, "paused.bin");
+            await File.WriteAllBytesAsync(pausedFile, RandomNumberGenerator.GetBytes(20_000));
+            var pausedMeta = TorrentMetadata.FromBytes(TorrentMetadata.CreateTorrentBytes(pausedFile, pieceLength: 16384));
+
+            Assert.True(MagnetLink.TryParse(
+                "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01&dn=TestMagnet&tr=http%3A%2F%2Ftracker.example%2Fannounce",
+                out var magnet));
+
+            var settings = new AppSettings
+            {
+                SavePath = saveDir,
+                ListenPort = 0,
+                EnableDht = false,
+                EnablePex = false
+            };
+
+            // 1回目起動: 通信中トレント・一時停止トレント・Magnet を登録して終了
+            using (var engine1 = new TorrentEngine(settings, statePath))
+            {
+                engine1.Start();
+
+                var sActive = engine1.AddTorrent(activeMeta, saveDir, sequential: true, autoStart: true);
+                sActive.SetFilePriority(1, FilePriority.High);
+
+                var sPaused = engine1.AddTorrent(pausedMeta, saveDir, sequential: false, autoStart: false);
+                await sPaused.PauseAsync();
+                Assert.True(sPaused.IsUserPaused);
+                Assert.False(sPaused.AutoResume);
+
+                engine1.AddMagnet(magnet!, saveDir, sequential: false, autoStart: true);
+
+                // 状態がアクティブになっていることを確認してから安全終了
+                await Task.Delay(150);
+                await engine1.ShutdownAsync();
+            }
+
+            Assert.True(File.Exists(statePath));
+
+            // 2回目起動: 同じ sessions.json から自動復元・レジュームされることを検証
+            using (var engine2 = new TorrentEngine(settings, statePath))
+            {
+                engine2.Start();
+                await Task.Delay(200);
+
+                var snaps = engine2.GetAllSnapshots();
+                Assert.Equal(3, snaps.Count);
+
+                var rActive = engine2.GetSession(activeMeta.InfoHashHex);
+                Assert.NotNull(rActive);
+                Assert.False(rActive!.IsUserPaused);
+                Assert.True(rActive.SequentialDownload);
+                Assert.Equal(1, rActive.QueueOrder);
+                Assert.NotNull(rActive.Metadata);
+                Assert.Equal(FilePriority.High, rActive.Metadata!.Files[1].Priority);
+                Assert.Contains(rActive.State, new[] { TorrentState.Checking, TorrentState.Downloading, TorrentState.Seeding });
+
+                var rPaused = engine2.GetSession(pausedMeta.InfoHashHex);
+                Assert.NotNull(rPaused);
+                Assert.True(rPaused!.IsUserPaused);
+                Assert.Equal(TorrentState.Paused, rPaused.State);
+                Assert.Equal(2, rPaused.QueueOrder);
+
+                var rMagnet = engine2.GetSession(magnet!.InfoHashHex);
+                Assert.NotNull(rMagnet);
+                Assert.False(rMagnet!.IsUserPaused);
+                Assert.Equal(TorrentState.FetchingMetadata, rMagnet.State);
+                Assert.Equal(3, rMagnet.QueueOrder);
+
+                await engine2.ShutdownAsync();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

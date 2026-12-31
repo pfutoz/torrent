@@ -25,8 +25,17 @@ public partial class App : System.Windows.Application
         }
 
         var settings = SettingsStore.Load();
-        _engine = new TorrentEngine(settings);
+        _engine = new TorrentEngine(settings, SessionStateStore.DefaultStatePath);
         _engine.Start();
+
+        SessionEnding += (_, _) =>
+        {
+            try
+            {
+                _engine?.ShutdownAsync().GetAwaiter().GetResult();
+            }
+            catch { }
+        };
 
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         _mainWindow = new MainWindow(_engine, startMinimized);

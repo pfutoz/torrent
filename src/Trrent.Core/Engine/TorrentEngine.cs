@@ -34,10 +34,14 @@ public sealed class TorrentEngine : IDisposable
     private readonly ConcurrentDictionary<string, TorrentSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _listenerLock = new();
     private readonly object _queueLock = new();
+    private readonly object _persistLock = new();
     private readonly Timer _queueWatchdog;
+    private readonly string? _sessionStatePath;
 
     private Socket? _listenerSocket;
     private CancellationTokenSource? _listenerCts;
+    private bool _sessionsRestored;
+    private DateTime _lastPeriodicSaveUtc = DateTime.UtcNow;
     private bool _disposed;
 
     public AppSettings Settings { get; private set; }
@@ -53,9 +57,10 @@ public sealed class TorrentEngine : IDisposable
 
     public int TotalConnectedPeers => _sessions.Values.Sum(s => s.GetSnapshot().ConnectedPeers);
 
-    public TorrentEngine(AppSettings settings)
+    public TorrentEngine(AppSettings settings, string? sessionStatePath = null)
     {
         Settings = settings;
+        _sessionStatePath = sessionStatePath;
         Audit = new AuditLog(Math.Clamp(settings.AlertQueueSize / 20, 500, 10000));
         NetworkGuard = new NetworkGuard(Audit);
         Dht = new DhtNode(NetworkGuard, Audit, settings.Dht);
@@ -72,13 +77,158 @@ public sealed class TorrentEngine : IDisposable
         _queueWatchdog = new Timer(_ => _ = EvaluateStalledAndQueueAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
-    /// <summary>TCP リスナーおよび DHT を起動する。</summary>
+    /// <summary>TCP リスナー・DHT を起動し、保存済みセッションがあれば自動復元・レジュームする。</summary>
     public void Start()
     {
         Audit.Info(AuditCategory.Engine, $"Trrent コアエンジン起動 (暗号化={Settings.EncryptionMode}, 匿名モード={Settings.AnonymousMode}, キャッシュ={Settings.DiskCacheSizeMb}MB)");
         StartListener();
         if (Settings.EnableDht && !NetworkGuard.IsKillSwitchTripped)
             Dht.Start(Settings.ListenPort, Settings.DhtBootstrapNodes);
+
+        if (!_sessionsRestored && !string.IsNullOrWhiteSpace(_sessionStatePath))
+            RestoreSessions();
+    }
+
+    /// <summary>永続化されたトレントセッションを復元し、前回終了時に通信中だったものを自動レジュームする。</summary>
+    public int RestoreSessions()
+    {
+        _sessionsRestored = true;
+        if (string.IsNullOrWhiteSpace(_sessionStatePath))
+            return 0;
+
+        var state = SessionStateStore.Load(_sessionStatePath);
+        if (state.Sessions.Count == 0)
+            return 0;
+
+        int restoredCount = 0;
+        var sessionsToResume = new List<TorrentSession>();
+
+        foreach (var item in state.Sessions.OrderBy(s => s.QueueOrder))
+        {
+            if (string.IsNullOrWhiteSpace(item.InfoHashHex) || _sessions.ContainsKey(item.InfoHashHex))
+                continue;
+
+            try
+            {
+                TorrentSession session;
+                var savePath = string.IsNullOrWhiteSpace(item.SavePath) ? Settings.SavePath : item.SavePath;
+
+                if (!string.IsNullOrWhiteSpace(item.RawInfoBytesBase64))
+                {
+                    var rawInfo = Convert.FromBase64String(item.RawInfoBytesBase64);
+                    var meta = TorrentMetadata.FromRawInfoBytes(rawInfo, item.Trackers);
+                    if (item.FilePriorities is not null)
+                    {
+                        for (int i = 0; i < Math.Min(item.FilePriorities.Count, meta.Files.Count); i++)
+                            meta.Files[i].Priority = item.FilePriorities[i];
+                    }
+                    session = new TorrentSession(this, meta, savePath, item.SequentialDownload, item.SourceTorrentFilePath);
+                }
+                else
+                {
+                    byte[] hashBytes = Convert.FromHexString(item.InfoHashHex);
+                    if (hashBytes.Length != 20)
+                        continue;
+                    var magnet = new MagnetLink
+                    {
+                        InfoHash = hashBytes,
+                        DisplayName = string.IsNullOrWhiteSpace(item.Name) ? item.InfoHashHex : item.Name,
+                        Trackers = item.Trackers ?? new List<string>()
+                    };
+                    session = new TorrentSession(this, magnet, savePath, item.SequentialDownload);
+                }
+
+                session.QueueOrder = item.QueueOrder > 0 ? item.QueueOrder : restoredCount + 1;
+                session.DownloadLimitKBps = item.DownloadLimitKBps;
+                session.UploadLimitKBps = item.UploadLimitKBps;
+                if (Settings.PerTorrentLimits.TryGetValue(session.InfoHashHex, out var savedLimit))
+                {
+                    session.DownloadLimitKBps = savedLimit.DownloadLimitKBps;
+                    session.UploadLimitKBps = savedLimit.UploadLimitKBps;
+                }
+                session.RestorePersistedState(item.TotalDownloaded, item.TotalUploaded, item.IsUserPaused, item.AutoResume);
+                session.OnCompletedToSeeding = HandleSessionCompletedAsync;
+
+                if (_sessions.TryAdd(session.InfoHashHex, session))
+                {
+                    restoredCount++;
+                    if (item.AutoResume && !item.IsUserPaused)
+                        sessionsToResume.Add(session);
+                }
+            }
+            catch (Exception ex)
+            {
+                Audit.Warn(AuditCategory.Engine, $"前回セッションの復元に失敗しました ({item.Name}): {ex.Message}");
+            }
+        }
+
+        if (restoredCount > 0)
+        {
+            RenumberQueueLocked();
+            if (Settings.SequentialQueueEnabled)
+            {
+                _ = EvaluateQueueAsync();
+            }
+            else
+            {
+                foreach (var s in sessionsToResume)
+                    s.Start();
+            }
+
+            foreach (var s in _sessions.Values)
+                s.OnStateChanged = _ => SaveSessionState();
+
+            Audit.Info(AuditCategory.Engine, $"前回セッションから {restoredCount} 件のトレントを復元しました（自動再開: {sessionsToResume.Count} 件）");
+        }
+
+        return restoredCount;
+    }
+
+    /// <summary>現在の全トレントセッション状態を sessions.json へ原子的に保存する。</summary>
+    public void SaveSessionState()
+    {
+        if (string.IsNullOrWhiteSpace(_sessionStatePath))
+            return;
+
+        lock (_persistLock)
+        {
+            try
+            {
+                var ordered = _sessions.Values.OrderBy(s => s.QueueOrder).ToList();
+                var state = new PersistedSessionState
+                {
+                    Version = 1,
+                    SavedAtUtc = DateTime.UtcNow,
+                    Sessions = ordered.Select(s => new PersistedTorrentSession
+                    {
+                        InfoHashHex = s.InfoHashHex,
+                        Name = s.Name,
+                        SavePath = s.SavePath,
+                        SourceTorrentFilePath = s.SourceTorrentFilePath,
+                        QueueOrder = s.QueueOrder,
+                        SequentialDownload = s.SequentialDownload,
+                        DownloadLimitKBps = s.DownloadLimitKBps,
+                        UploadLimitKBps = s.UploadLimitKBps,
+                        TotalDownloaded = s.TotalDownloaded,
+                        TotalUploaded = s.TotalUploaded,
+                        IsUserPaused = s.IsUserPaused,
+                        AutoResume = s.AutoResume,
+                        Trackers = s.Trackers.ToList(),
+                        FilePriorities = s.Metadata?.Files.Select(f => f.Priority).ToList(),
+                        RawInfoBytesBase64 = s.Metadata is { RawInfoBytes.Length: > 0 }
+                            ? Convert.ToBase64String(s.Metadata.RawInfoBytes)
+                            : null
+                    }).ToList()
+                };
+
+                SessionStateStore.Save(state, _sessionStatePath);
+                _lastPeriodicSaveUtc = DateTime.UtcNow;
+            }
+            catch (Exception ex)
+            {
+                Audit.Warn(AuditCategory.Storage, $"セッション状態の保存に失敗しました: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>設定変更をエンジン全体へ即時反映し、必要に応じて config.json へ保存する。</summary>
@@ -149,6 +299,7 @@ public sealed class TorrentEngine : IDisposable
         if (saveToDisk)
             SettingsStore.Save(Settings);
 
+        SaveSessionState();
         Audit.Info(AuditCategory.Engine, $"個別帯域制限を保存しました ({infoHashHex[..Math.Min(8, infoHashHex.Length)]}...): DL={downloadLimitKBps} KB/s, UL={uploadLimitKBps} KB/s");
     }
 
@@ -199,6 +350,7 @@ public sealed class TorrentEngine : IDisposable
         }
 
         session.OnCompletedToSeeding = HandleSessionCompletedAsync;
+        session.OnStateChanged = _ => SaveSessionState();
 
         lock (_queueLock)
         {
@@ -216,6 +368,7 @@ public sealed class TorrentEngine : IDisposable
                 else
                     session.Start();
             }
+            SaveSessionState();
         }
     }
 
@@ -304,6 +457,7 @@ public sealed class TorrentEngine : IDisposable
                 ordered[i].QueueOrder = i + 1;
         }
 
+        SaveSessionState();
         _ = EvaluateQueueAsync();
     }
 
@@ -348,7 +502,17 @@ public sealed class TorrentEngine : IDisposable
     /// </summary>
     public async Task EvaluateStalledAndQueueAsync(DateTime? nowUtc = null)
     {
-        if (_disposed || !Settings.SequentialQueueEnabled || NetworkGuard.IsKillSwitchTripped)
+        if (_disposed)
+            return;
+
+        // クラッシュや強制終了時にもレジュームできるよう、通信中セッションがあれば30秒ごとに定期保存する
+        if (!string.IsNullOrWhiteSpace(_sessionStatePath) && !_sessions.IsEmpty &&
+            (DateTime.UtcNow - _lastPeriodicSaveUtc) >= TimeSpan.FromSeconds(30))
+        {
+            SaveSessionState();
+        }
+
+        if (!Settings.SequentialQueueEnabled || NetworkGuard.IsKillSwitchTripped)
             return;
 
         if (Settings.StallDemoteEnabled)
@@ -397,6 +561,7 @@ public sealed class TorrentEngine : IDisposable
             await session.PauseAsync().ConfigureAwait(false);
             session.Dispose();
             RenumberQueueLocked();
+            SaveSessionState();
             Audit.Info(AuditCategory.Engine, $"トレント削除: {session.Name}");
             await EvaluateQueueAsync().ConfigureAwait(false);
         }
@@ -571,14 +736,16 @@ public sealed class TorrentEngine : IDisposable
         return id;
     }
 
-    /// <summary>全セッションを安全に一時停止し、RAM ディスクキャッシュを完全にフラッシュする。</summary>
+    /// <summary>全セッションの状態を保存し、安全に通信停止・RAM ディスクキャッシュの完全フラッシュを行う。</summary>
     public async Task ShutdownAsync()
     {
+        SaveSessionState();
         StopListener();
         Dht.Stop();
         foreach (var s in _sessions.Values)
-            await s.PauseAsync().ConfigureAwait(false);
+            await s.StopForShutdownAsync().ConfigureAwait(false);
         await DiskCache.FlushAllAsync().ConfigureAwait(false);
+        SaveSessionState();
     }
 
     public void Dispose()

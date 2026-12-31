@@ -123,6 +123,9 @@ public sealed class TorrentSession : IDisposable
     /// <summary>ユーザーにより明示的に一時停止されているか（キュー自動開始の対象外）。</summary>
     public bool IsUserPaused { get; private set; }
 
+    /// <summary>アプリ再起動時に自動で通信を再開（レジューム）すべきか。</summary>
+    public bool AutoResume { get; private set; }
+
     /// <summary>解析済みトレントメタデータ（Magnet のメタデータ取得前は null）。</summary>
     public TorrentMetadata? Metadata { get; private set; }
 
@@ -135,8 +138,11 @@ public sealed class TorrentSession : IDisposable
         get => _picker?.SequentialDownload ?? _sequentialPending;
         set
         {
+            if (_sequentialPending == value && (_picker is null || _picker.SequentialDownload == value))
+                return;
             _sequentialPending = value;
             if (_picker is not null) _picker.SequentialDownload = value;
+            OnStateChanged?.Invoke(this);
         }
     }
     private bool _sequentialPending;
@@ -159,9 +165,15 @@ public sealed class TorrentSession : IDisposable
     /// <summary>ダウンロードが完了しシード状態へ遷移した直後に発火するコールバック。</summary>
     public Func<TorrentSession, Task>? OnCompletedToSeeding;
 
+    /// <summary>開始・一時停止・メタデータ取得・優先度変更など永続化対象の状態変化時に発火するコールバック。</summary>
+    public Action<TorrentSession>? OnStateChanged;
+
     private long _totalDownloaded;
     private long _totalUploaded;
     private readonly List<string> _trackers;
+
+    /// <summary>このセッションに登録されているトラッカー URL 一覧。</summary>
+    public IReadOnlyList<string> Trackers => _trackers;
 
     /// <summary>.torrent メタデータからセッションを作成する。</summary>
     public TorrentSession(
@@ -215,19 +227,31 @@ public sealed class TorrentSession : IDisposable
         }
     }
 
+    /// <summary>永続化された累計転送量と一時停止/自動再開状態を復元する。</summary>
+    internal void RestorePersistedState(long totalDownloaded, long totalUploaded, bool isUserPaused, bool autoResume)
+    {
+        Interlocked.Exchange(ref _totalDownloaded, Math.Max(0, totalDownloaded));
+        Interlocked.Exchange(ref _totalUploaded, Math.Max(0, totalUploaded));
+        IsUserPaused = isUserPaused;
+        AutoResume = autoResume;
+    }
+
     /// <summary>ダウンロード/シードを開始する。</summary>
     public void Start()
     {
         if (_disposed) return;
         IsUserPaused = false;
+        AutoResume = true;
         LastProgressUtc = DateTime.UtcNow;
 
         if (_engine.NetworkGuard.IsKillSwitchTripped)
         {
             State = TorrentState.StoppedByKillSwitch;
+            OnStateChanged?.Invoke(this);
             return;
         }
 
+        bool started = false;
         lock (_sync)
         {
             if (_cts is not null && !_cts.IsCancellationRequested)
@@ -235,18 +259,31 @@ public sealed class TorrentSession : IDisposable
             _cts = new CancellationTokenSource();
             State = Metadata is null ? TorrentState.FetchingMetadata : TorrentState.Checking;
             _mainLoopTask = Task.Run(() => RunAsync(_cts.Token));
+            started = true;
         }
+
+        if (started)
+            OnStateChanged?.Invoke(this);
     }
 
     /// <summary>順次ダウンロードキューにより待機状態（順番待ち）へ移行する。</summary>
     public async Task SetQueuedAsync()
     {
+        AutoResume = true;
         await StopInternalAsync(userInitiated: false, targetState: TorrentState.Queued).ConfigureAwait(false);
     }
 
     /// <summary>ユーザー操作により一時停止し、キャッシュをフラッシュしてファイルハンドルを解放する。</summary>
-    public Task PauseAsync() =>
-        StopInternalAsync(userInitiated: true, targetState: TorrentState.Paused);
+    public async Task PauseAsync()
+    {
+        AutoResume = false;
+        await StopInternalAsync(userInitiated: true, targetState: TorrentState.Paused).ConfigureAwait(false);
+        OnStateChanged?.Invoke(this);
+    }
+
+    /// <summary>アプリ終了時にユーザー一時停止フラグを変更せず安全に通信停止・キャッシュフラッシュを行う。</summary>
+    internal Task StopForShutdownAsync() =>
+        StopInternalAsync(userInitiated: false, targetState: TorrentState.Paused);
 
     private async Task StopInternalAsync(bool userInitiated, TorrentState targetState)
     {
@@ -299,8 +336,10 @@ public sealed class TorrentSession : IDisposable
     public void SetFilePriority(int fileIndex, FilePriority priority)
     {
         if (Metadata is null || fileIndex < 0 || fileIndex >= Metadata.Files.Count) return;
+        if (Metadata.Files[fileIndex].Priority == priority) return;
         Metadata.Files[fileIndex].Priority = priority;
         _picker?.RecalculatePiecePriorities();
+        OnStateChanged?.Invoke(this);
     }
 
     /// <summary>トラッカー・DHT・PEX で発見したピア候補を登録する。</summary>
@@ -591,6 +630,7 @@ public sealed class TorrentSession : IDisposable
         State = TorrentState.Downloading;
         LastProgressUtc = DateTime.UtcNow;
         _audit.Info(AuditCategory.Engine, $"Magnet メタデータ取得完了: {meta.Name} ({meta.Files.Count} ファイル)");
+        OnStateChanged?.Invoke(this);
     }
 
     private async Task HandleBlockReceivedAsync(PeerConnection peer, int pieceIdx, int offset, byte[] data)
