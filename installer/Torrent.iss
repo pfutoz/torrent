@@ -1,5 +1,5 @@
 #define MyAppName "Torrent"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "pfutoz"
 #define MyAppURL "https://github.com/pfutoz/torrent"
 #define MyAppExeName "Torrent.exe"
