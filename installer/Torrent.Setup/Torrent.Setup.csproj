@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TorrentSetup</AssemblyName>
+    <ApplicationIcon>..\..\src\Torrent.App\Assets\torrent.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Torrent Installer</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\src\Torrent.App\Assets\torrent.ico" Link="torrent.ico" />
+    <EmbeddedResource Include="Payload\TorrentPayload.zip" Condition="Exists('Payload\TorrentPayload.zip')" LogicalName="TorrentPayload.zip" />
+  </ItemGroup>
+</Project>

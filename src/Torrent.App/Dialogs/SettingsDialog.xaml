@@ -1,0 +1,282 @@
+<Window x:Class="Torrent.App.Dialogs.SettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Torrent 詳細設定" Width="790" Height="670"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TabControl x:Name="MainTabControl" Grid.Row="0">
+            <!-- タブ 1: 一般・順次DL・自動削除・アップデート -->
+            <TabItem Header="一般">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                    <StackPanel>
+                        <TextBlock Text="ダウンロード保存先" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="SavePathBox" Margin="0,0,8,0"/>
+                            <Button Grid.Column="1" Content="参照..." Click="BrowseSavePath_Click"/>
+                        </Grid>
+
+                        <CheckBox x:Name="AutoStartCheck" Content="Windows 起動時に Torrent を自動起動する（トレイ最小化）" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="ShowAddDialogCheck" Content=".torrent 追加時にファイル選択ダイアログを表示する" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="MinimizeToTrayCheck" Content="閉じるボタン押下時にシステムトレイへ格納する" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="AutoUpdateCheck" Content="起動時に公式 GitHub Releases の新バージョンを自動確認する" Margin="0,0,0,14"/>
+
+                        <!-- 順次ダウンロードキュー設定 -->
+                        <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="順次ダウンロード（キュー順制御）" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                <CheckBox x:Name="SequentialQueueCheck" Content="順次ダウンロードを有効にする（一覧の # 順番で上から順番にダウンロード）" Margin="0,0,0,8"/>
+                                <Grid Width="420" HorizontalAlignment="Left" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="230"/>
+                                        <ColumnDefinition Width="80"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="最大同時ダウンロード数:" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                                    <TextBox x:Name="MaxActiveDlBox" Grid.Column="1" Margin="0,0,0,6"/>
+                                    <TextBlock Text="最大同時シード数:" Grid.Row="1" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="MaxActiveSeedBox" Grid.Row="1" Grid.Column="1"/>
+                                </Grid>
+
+                                <CheckBox x:Name="StallDemoteCheck" Content="一定時間ダウンロードが進まない場合は自動でキュー最後尾へ後回しにする" Margin="0,2,0,6"/>
+                                <StackPanel Orientation="Horizontal" Margin="20,0,0,0">
+                                    <TextBlock Text="停滞とみなす無進行時間（秒 / 30〜3600）:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="StallTimeoutBox" Width="80"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- シード開始時の自動削除オプション -->
+                        <Border Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="6" Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="ダウンロード完了（シード開始）時の自動削除" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <CheckBox x:Name="RemoveOnSeedCheck" Content="シード状態になった瞬間にトレント一覧から自動削除する" Margin="0,0,0,6"/>
+                                <CheckBox x:Name="DeleteTorrentFileCheck" Content="上記で自動削除する際、元の .torrent ファイルも同時に削除する（※保存済み本体ファイルは削除しません）" Margin="20,0,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- タブ 2: 接続・パフォーマンス -->
+            <TabItem Header="接続・パフォーマンス">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                    <StackPanel>
+                        <TextBlock Text="ネットワーク接続・パイプライン" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                        <Grid Width="480" HorizontalAlignment="Left" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="300"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="待受ポート (TCP / UDP DHT):" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBox x:Name="ListenPortBox" Grid.Column="1" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="グローバル最大接続数:" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBox x:Name="MaxGlobalConnBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="トレント毎の最大接続数:" Grid.Row="2" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBox x:Name="MaxPerTorrentConnBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="最大アップロードスロット数:" Grid.Row="3" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBox x:Name="MaxUploadSlotsBox" Grid.Row="3" Grid.Column="1" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="パイプライン要求深度 (ブロック数/ピア):" Grid.Row="4" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBox x:Name="RequestQueueDepthBox" Grid.Row="4" Grid.Column="1" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="LRU ディスクキャッシュ容量 (MB):" Grid.Row="5" VerticalAlignment="Center"/>
+                            <TextBox x:Name="DiskCacheMbBox" Grid.Row="5" Grid.Column="1"/>
+                        </Grid>
+
+                        <TextBlock Text="ディスク / ピース取得方式" FontWeight="SemiBold" Margin="0,4,0,8"/>
+                        <CheckBox x:Name="PreallocateCheck" Content="ファイルを事前に領域確保する（断片化防止）" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="SequentialDefaultCheck" Content="新規トレントで先頭ピースからの順次取得をデフォルト有効にする"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- タブ 3: トータル帯域・スケジュール -->
+            <TabItem Header="帯域・スケジュール">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                    <StackPanel>
+                        <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="トータル Download / Upload 帯域制限（0 = 無制限、単位 KB/s）" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <Grid Width="540" HorizontalAlignment="Left">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="190"/>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="170"/>
+                                        <ColumnDefinition Width="90"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Text="トータル DL 上限 (KB/s):" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                                    <TextBox x:Name="GlobalDlBox" Grid.Column="1" Margin="0,0,14,8"/>
+                                    <TextBlock Text="トータル UL 上限 (KB/s):" Grid.Column="2" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                                    <TextBox x:Name="GlobalUlBox" Grid.Column="3" Margin="0,0,0,8"/>
+
+                                    <TextBlock Text="低速モード DL (KB/s):" Grid.Row="1" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="AltDlBox" Grid.Row="1" Grid.Column="1" Margin="0,0,14,0"/>
+                                    <TextBlock Text="低速モード UL (KB/s):" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="AltUlBox" Grid.Row="1" Grid.Column="3"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <CheckBox x:Name="ScheduleEnabledCheck" Content="時間帯別帯域スケジュールを有効にする" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <TextBlock Foreground="{StaticResource TextMuted}" Margin="0,0,0,8"
+                                   Text="各マスをクリックすると切替:  緑 = 通常速度 / 黄 = 低速モード / 赤 = 一時停止"/>
+
+                        <Grid x:Name="ScheduleGridContainer" Margin="0,0,0,8"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- タブ 4: セキュリティ・VPN -->
+            <TabItem Header="セキュリティ・VPN">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                    <StackPanel>
+                        <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="🛡 ネットワークインターフェース固定 &amp; VPN Kill-Switch" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <TextBlock Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                           Text="特定の VPN アダプタに全通信（TCP / UDP DHT / HTTPトラッカー / アップデート確認）を強制バインドします。Kill-Switch を有効にすると、VPN 切断時に即座に全ソケットを遮断し IP リークを防止します。"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="NicCombo" Margin="0,0,8,0"/>
+                                    <Button Grid.Column="1" Content="再検出" Click="RefreshNic_Click"/>
+                                </Grid>
+                                <CheckBox x:Name="KillSwitchCheck" Content="VPN Kill-Switch を有効化（選択した NIC がダウンした瞬間に全通信を即時停止）"/>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="プロトコル暗号化 (MSE / PE) &amp; 匿名性" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <Grid Width="480" HorizontalAlignment="Left" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="220"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="ピア暗号化モード:" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                            <ComboBox x:Name="EncryptionCombo" Grid.Column="1" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="カスタム Peer ID プレフィックス:" Grid.Row="1" VerticalAlignment="Center"/>
+                            <TextBox x:Name="PeerIdPrefixBox" Grid.Row="1" Grid.Column="1"/>
+                        </Grid>
+
+                        <CheckBox x:Name="AnonymousModeCheck" Content="匿名モード（Peer ID を毎回ランダム化し、クライアント識別文字列を送信しない）" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="EnableDhtCheck" Content="Mainline DHT (BEP 5) を有効にする" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="EnablePexCheck" Content="Peer Exchange (BEP 11 / ut_pex) を有効にする"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- タブ 5: DHT 詳細 (18項目) -->
+            <TabItem Header="DHT 詳細 (18項目)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="20"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <CheckBox x:Name="DhtAggressiveCheck" Content="aggressive_lookups" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtEnforceNodeIdCheck" Content="enforce_node_id" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtExtendedRtCheck" Content="extended_routing_table" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtIgnoreDarkCheck" Content="ignore_dark_internet (プライベートIP除外)" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtPrivacyCheck" Content="privacy_lookups" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtReadOnlyCheck" Content="read_only (クエリ応答しない)" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtRestrictRtCheck" Content="restrict_routing_ips" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DhtRestrictSearchCheck" Content="restrict_search_ips" Margin="0,0,0,8"/>
+                        </StackPanel>
+
+                        <Grid Grid.Column="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="190"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="search_branching:" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtBranchingBox" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="max_peers:" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtMaxPeersBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="max_peers_reply:" Grid.Row="2" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtMaxPeersReplyBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="max_torrents:" Grid.Row="3" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtMaxTorrentsBox" Grid.Row="3" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="max_dht_items:" Grid.Row="4" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtMaxItemsBox" Grid.Row="4" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="max_fail_count:" Grid.Row="5" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtMaxFailBox" Grid.Row="5" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="block_ratelimit:" Grid.Row="6" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtBlockRateBox" Grid.Row="6" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="block_timeout (s):" Grid.Row="7" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtBlockTimeoutBox" Grid.Row="7" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="item_lifetime:" Grid.Row="8" VerticalAlignment="Center" Margin="0,0,0,6"/>
+                            <TextBox x:Name="DhtItemLifeBox" Grid.Row="8" Grid.Column="1" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="max_torrent_search_reply:" Grid.Row="9" VerticalAlignment="Center"/>
+                            <TextBox x:Name="DhtMaxSearchReplyBox" Grid.Row="9" Grid.Column="1"/>
+                        </Grid>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="キャンセル" Width="100" Margin="0,0,8,0" Click="Cancel_Click"/>
+            <Button Content="保存して適用" Style="{StaticResource PrimaryButton}" Width="130" Click="Save_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

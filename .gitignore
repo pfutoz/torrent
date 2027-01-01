@@ -11,7 +11,7 @@ publish/
 # Installer build outputs (keep source, ignore heavy binaries in git; attach to GitHub Releases)
 installer/output/
 installer/stage/
-installer/Trrent.Setup/Payload/
+installer/Torrent.Setup/Payload/
 
 # OS / Editor
 .DS_Store

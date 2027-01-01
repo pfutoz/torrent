@@ -1,17 +1,17 @@
-# Trrent — 日本語専用・完全自前実装のセキュア Windows BitTorrent クライアント
+# Torrent — 日本語専用・完全自前実装のセキュア Windows BitTorrent クライアント
 
-**Trrent** は、出所不明の怪しい外部ライブラリやサードパーティ製パッケージを**一切使用せず**、Microsoft 公式の **.NET 10 標準ライブラリのみ**で 100% 自前実装された、**日本語専用**の高性能ネイティブ Windows デスクトップ BitTorrent クライアントです。
+**Torrent** は、出所不明の怪しい外部ライブラリやサードパーティ製パッケージを**一切使用せず**、Microsoft 公式の **.NET 10 標準ライブラリのみ**で 100% 自前実装された、**日本語専用**の高性能ネイティブ Windows デスクトップ BitTorrent クライアントです。
 
 ---
 
-## なぜ Trrent は安全性が高いのか？
+## なぜ Torrent は安全性が高いのか？
 
 一般的なフリーの BitTorrent クライアント（uTorrent Web 等）には、広告配信モジュール・ユーザー追跡テレメトリ・暗号資産ウォレット・クローズドソースのバイナリ・肥大化した WebView2（Chromium）などが同梱されているケースが少なくありません。
 
-Trrent は **「何のコードが動いているのか 100% 把握できる安全性」** を最優先に設計されています：
+Torrent は **「何のコードが動いているのか 100% 把握できる安全性」** を最優先に設計されています：
 
 1. **外部 BitTorrent ライブラリ・サードパーティ製 NuGet 依存 0 件**
-   - 本番アプリ（`Trrent.Core` / `Trrent.App`）の出力ディレクトリにサードパーティ製 DLL は 1 つも含まれません。
+   - 本番アプリ（`Torrent.Core` / `Torrent.App`）の出力ディレクトリにサードパーティ製 DLL は 1 つも含まれません。
    - Bencode、Peer Wire（BEP 3/6/9/10/11）、HTTP/UDP トラッカー（BEP 15）、Mainline DHT（BEP 5）、MSE/PE 暗号化（768-bit Diffie-Hellman + RC4）、LRU ディスクキャッシュまで **すべて日本語コメント付きのオープンな自前 C# コード** で実装しています。
 2. **広告・テレメトリ・ウォレット・隠れた外部通信ゼロ**
    - ユーザー行動の収集、クラッシュレポート送信、広告取得は一切行いません。
@@ -27,7 +27,7 @@ Trrent は **「何のコードが動いているのか 100% 把握できる安�
 
 - **日本語専用・見やすいホワイト〜ライトグレー UI**（ネイティブ WPF、システムトレイ常駐、オフライン HTML ヘルプ内蔵 `F1`）
 - **uTorrent Web 設定引き継ぎ（読み取り専用）**: `%APPDATA%\uTorrent Web\settings.dat` / `.ses_state` から保存先・ディスクキャッシュ・DHT 全 18 項目を安全に移行（広告・テレメトリ系キーは自動除外）
-- **単一インスタンス動作 & 重複防止**: `.torrent` ダブルクリックや `magnet:` クリックは起動中の Trrent へ追加され、既に登録・通信中のトレントは重複追加しません
+- **単一インスタンス動作 & 重複防止**: `.torrent` ダブルクリックや `magnet:` クリックは起動中の Torrent へ追加され、既に登録・通信中のトレントは重複追加しません
 - **複数選択一括操作 & `Delete` キー削除**: Ctrl / Shift で複数トレントを選択し、右クリック・ツールバーから一括開始・一時停止・削除・順番変更・Magnet 一括コピーが可能
 - **順次ダウンロードキュー & 停滞時の自動後回し**: `#` 順番通りに上から順次ダウンロードし、一定時間進行が止まったトレントを自動で最後尾へ後回しにするオプションを搭載
 - **シード開始時の自動削除オプション**: ダウンロード完了（シード開始）の瞬間にリストから自動削除し、任意で元の `.torrent` ファイルも削除可能（※ダウンロードした本体データファイルは絶対に削除しません）
@@ -43,16 +43,16 @@ Trrent は **「何のコードが動いているのか 100% 把握できる安�
 - [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)（※未導入の場合は Microsoft 公式からインストールしてください）
 
 ### インストール方法（Inno Setup インストーラ）
-1. [GitHub Releases](https://github.com/pfutoz/trrent/releases/latest) ページを開き、最新リリースの Assets から **`TrrentSetup.exe`** をダウンロードします。
-2. `TrrentSetup.exe` をダブルクリックして起動します（管理者権限不要で現在のユーザー領域へインストール可能です）。
+1. [GitHub Releases](https://github.com/pfutoz/torrent/releases/latest) ページを開き、最新リリースの Assets から **`TorrentSetup.exe`** をダウンロードします。
+2. `TorrentSetup.exe` をダブルクリックして起動します（管理者権限不要で現在のユーザー領域へインストール可能です）。
 3. 言語選択で **「日本語」** を選び、ウィザードの案内に従って進めます：
-   - **インストール先フォルダ**: 既定では `%LOCALAPPDATA%\Programs\Trrent`（任意変更可）
+   - **インストール先フォルダ**: 既定では `%LOCALAPPDATA%\Programs\Torrent`（任意変更可）
    - **追加タスク（チェックボックス）**:
      - デスクトップアイコンの作成
-     - `.torrent` ファイルを Trrent に関連付ける
-     - `magnet:` リンクを Trrent に関連付ける
+     - `.torrent` ファイルを Torrent に関連付ける
+     - `magnet:` リンクを Torrent に関連付ける
      - Windows 起動時にトレイ最小化で自動起動する（任意）
-4. 「インストール」をクリックし、完了後に「Trrent を実行する」にチェックを入れたまま「完了」を押すと Trrent が起動します。
+4. 「インストール」をクリックし、完了後に「Torrent を実行する」にチェックを入れたまま「完了」を押すと Torrent が起動します。
 5. uTorrent Web から乗り換える場合は、起動後にツールバーの **「⇄ uTorrent Web 設定インポート」** をクリックするだけで保存先や DHT 設定を安全に引き継げます。
 
 ---
@@ -60,15 +60,15 @@ Trrent は **「何のコードが動いているのか 100% 把握できる安�
 ## アンインストール手順
 
 ### 標準アンインストール（設定・ダウンロード済みファイルは保持）
-1. Trrent が起動している場合は、システムトレイアイコンを右クリック → **「Trrent を終了」** で完全に終了します。
+1. Torrent が起動している場合は、システムトレイアイコンを右クリック → **「Torrent を終了」** で完全に終了します。
 2. 以下のいずれかの方法でアンインストーラを起動します：
-   - **Windows 設定から**: 「設定」→「アプリ」→「インストールされているアプリ」→ **`Trrent`** →「アンインストール」
-   - **スタートメニューから**: スタートメニュー → `Trrent` フォルダ → **「Trrent をアンインストール」**
+   - **Windows 設定から**: 「設定」→「アプリ」→「インストールされているアプリ」→ **`Torrent`** →「アンインストール」
+   - **スタートメニューから**: スタートメニュー → `Torrent` フォルダ → **「Torrent をアンインストール」**
 3. アンインストールウィザードの案内に従って「はい」をクリックすると、プログラム本体・ショートカット・`.torrent` / `magnet:` のレジストリ関連付けがすべて綺麗に削除されます。
 
 ### 設定ファイルも含めて完全に削除したい場合
 標準アンインストールでは、誤って設定やダウンロード済みデータを消さないようユーザー設定フォルダを保持します。設定ファイルも完全に削除したい場合は、アンインストール後に以下のフォルダを手動で削除してください：
-- `%APPDATA%\Trrent`（設定ファイル `config.json`）
+- `%APPDATA%\Torrent`（設定ファイル `config.json`）
 
 （※ダウンロード済みの保存先フォルダ内のファイルは一切削除されません）
 
@@ -80,12 +80,12 @@ Trrent は **「何のコードが動いているのか 100% 把握できる安�
 
 ```powershell
 # 全単体テスト + MSE 強制暗号化 E2E 転送テスト実行
-dotnet test Trrent.sln -c Release
+dotnet test Torrent.sln -c Release
 
 # アプリ本体のみビルド
-dotnet build src/Trrent.App/Trrent.App.csproj -c Release
+dotnet build src/Torrent.App/Torrent.App.csproj -c Release
 
-# Inno Setup 6 で TrrentSetup.exe をビルド
+# Inno Setup 6 で TorrentSetup.exe をビルド
 .\installer\build-installer.ps1
 ```
 

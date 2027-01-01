@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$appProj = Join-Path $root 'src\Trrent.App\Trrent.App.csproj'
+$appProj = Join-Path $root 'src\Torrent.App\Torrent.App.csproj'
 $stageDir = Join-Path $root 'installer\stage'
-$issFile = Join-Path $root 'installer\Trrent.iss'
+$issFile = Join-Path $root 'installer\Torrent.iss'
 $outDir = Join-Path $root 'installer\output'
 
 # Locate Inno Setup 6 compiler (ISCC.exe)
@@ -18,7 +18,7 @@ if (-not $iscc) {
     throw "Inno Setup 6 (ISCC.exe) not found. Install via: winget install JRSoftware.InnoSetup"
 }
 
-Write-Host '=== 1. Publishing Trrent.App (win-x64, single-file, framework-dependent) ===' -ForegroundColor Cyan
+Write-Host '=== 1. Publishing Torrent.App (win-x64, single-file, framework-dependent) ===' -ForegroundColor Cyan
 if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
 New-Item -ItemType Directory -Force -Path $stageDir, $outDir | Out-Null
 
@@ -33,6 +33,6 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Remove-Item -Recurse -Force $stageDir
 
-$setupExe = Join-Path $outDir 'TrrentSetup.exe'
+$setupExe = Join-Path $outDir 'TorrentSetup.exe'
 $info = Get-Item $setupExe
 Write-Host "=== Done! Inno Setup Installer ready: $($info.FullName) ($([Math]::Round($info.Length / 1KB, 1)) KB) ===" -ForegroundColor Green
